@@ -1,0 +1,9 @@
+# Build the images locally instead of pulling them from the registry:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
+# The images get the same names as the published ones, so a plain
+# `docker compose up` afterwards reuses them without pulling.
+services:
+  llm:
+    build: ./llm
+  app:
+    build: ./app

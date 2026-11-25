@@ -1,0 +1,81 @@
+# New Relic AI monitoring workshop.
+#   1. cp .env.example .env   and paste your New Relic licence key
+#   2. docker compose up
+#   3. open http://localhost:8000
+#
+# Path A (default): llm + app      local Qwen model, no API key        http://localhost:8000
+# Path B:           app-gemini     Gemini, starts as soon as            http://localhost:8001
+#                                  GEMINI_API_KEY is filled in .env
+# With both, you get two entities in New Relic and can compare the two models.
+name: nr-ai-workshop
+
+x-app: &app
+  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-1.0}
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 15s
+
+x-app-env: &app-env
+  # --- the only thing everybody must provide (in .env) ---
+  NEW_RELIC_LICENSE_KEY: ${NEW_RELIC_LICENSE_KEY:?Put your New Relic licence key in the .env file (see .env.example)}
+  # --- New Relic agent settings that make AI monitoring work ---
+  NEW_RELIC_AI_MONITORING_ENABLED: "true"
+  NEW_RELIC_AI_MONITORING_RECORD_CONTENT_ENABLED: "true"   # prompts + answers (off by default since agent 14.3)
+  NEW_RELIC_AI_MONITORING_STREAMING_ENABLED: "true"
+  NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: "true"
+  NEW_RELIC_DISTRIBUTED_TRACING_SAMPLER_ROOT: always_on    # trace every request (fine at workshop volume)
+  NEW_RELIC_CUSTOM_INSIGHTS_EVENTS_MAX_SAMPLES_STORED: "100000"
+  NEW_RELIC_CUSTOM_INSIGHTS_EVENTS_MAX_ATTRIBUTE_VALUE: "4095"
+  NEW_RELIC_SPAN_EVENTS_MAX_SAMPLES_STORED: "10000"
+  NEW_RELIC_STARTUP_TIMEOUT: "10"    # connect before the first request, so the very first click is traced
+  NEW_RELIC_LOG: stdout
+  NEW_RELIC_LOG_LEVEL: info
+  # --- built-in traffic generator (empty = the default of each path) ---
+  LOADGEN_ENABLED: ${LOADGEN_ENABLED:-true}
+  LOADGEN_INTERVAL_SECONDS: ${LOADGEN_INTERVAL_SECONDS:-}
+  LOADGEN_MAX_REQUESTS: ${LOADGEN_MAX_REQUESTS:-}
+  STREAM_INCLUDE_USAGE: ${STREAM_INCLUDE_USAGE:-true}
+
+services:
+  # ---------------- Path A: local Qwen ----------------
+  llm:
+    profiles: ["local"]
+    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-1.0}
+    restart: unless-stopped
+    environment:
+      LLM_THREADS: ${LLM_THREADS:-0}   # 0 = let llama.cpp decide
+
+  app:
+    <<: *app
+    profiles: ["local"]
+    depends_on:
+      llm:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      <<: *app-env
+      NEW_RELIC_APP_NAME: ${NEW_RELIC_APP_NAME:-ai-workshop-app}
+      LLM_PROVIDER: local
+      LLM_BASE_URL: http://llm:8080/v1
+      EMBED_BASE_URL: http://llm:8081/v1
+
+  # ---------------- Path B: Gemini ----------------
+  # The profile is "gemini-on" only when GEMINI_API_KEY is set, so this service
+  # appears by itself the moment the key is pasted into .env.
+  app-gemini:
+    <<: *app
+    profiles: ["gemini${GEMINI_API_KEY:+-on}"]
+    ports:
+      - "${APP_GEMINI_PORT:-8001}:8000"
+    environment:
+      <<: *app-env
+      NEW_RELIC_APP_NAME: ${NEW_RELIC_APP_NAME:-ai-workshop-app}-gemini
+      LLM_PROVIDER: gemini
+      LOADGEN_ENABLED: ${GEMINI_LOADGEN_ENABLED:-true}   # shared key: the facilitator may ask you to set this to false
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}

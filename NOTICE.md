@@ -1,0 +1,30 @@
+# Notices
+
+The files in this repository are released under the MIT licence (see `LICENSE`).
+
+This is workshop material. It is not a product of New Relic, Alibaba Cloud, Google or
+any other company named here; their names and marks belong to them.
+
+## What the container images bundle
+
+The repository itself contains no model weights and no third-party binaries. The two
+container images built from it do:
+
+**`nr-ai-workshop-llm`** (built from `llm/`)
+
+| Component | What | Licence | Source |
+|---|---|---|---|
+| llama.cpp (`llama-server`) | inference runtime | MIT | https://github.com/ggml-org/llama.cpp |
+| Qwen2.5-0.5B-Instruct (GGUF, Q4_K_M) | chat model, Alibaba Cloud | Apache-2.0 | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF |
+| all-MiniLM-L6-v2 (GGUF, Q8_0) | embedding model, sentence-transformers; GGUF conversion by second-state | Apache-2.0 | https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF |
+| Ubuntu 26.04 base image | operating system | various, see `/usr/share/doc/*/copyright` in the image | https://hub.docker.com/_/ubuntu |
+
+The model weights are redistributed unmodified. The licence texts are in `llm/licenses/`
+and inside the image under `/licenses`.
+
+**`nr-ai-workshop-app`** (built from `app/`)
+
+Python 3.12 (official `python:3.12-slim` image) and the packages pinned in
+`app/requirements.txt`, each under its own licence: New Relic Python agent (Apache-2.0),
+OpenAI Python SDK (Apache-2.0), Google Gen AI SDK (Apache-2.0), FastAPI (MIT),
+Uvicorn (BSD-3-Clause), HTTPX (BSD-3-Clause), and their dependencies.

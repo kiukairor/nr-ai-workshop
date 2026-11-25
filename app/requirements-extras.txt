@@ -1,0 +1,3 @@
+# Only for the extras that are not part of the workshop (LLM_PROVIDER=anthropic).
+# Installed when the image is built with --build-arg EXTRAS=true.
+anthropic==2.14.0

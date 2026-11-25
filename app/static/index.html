@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI monitoring workshop</title>
+<style>
+  :root { --bg:#f6f7f8; --card:#fff; --ink:#1d252c; --muted:#6b7780; --accent:#00ac69; --line:#dfe3e6; --err:#c0392b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12171b; --card:#1d252c; --ink:#e9edef; --muted:#93a0a8; --line:#2f3a42; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:12px; }
+  .modes { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .modes button { border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:999px; padding:6px 12px; cursor:pointer; font:inherit; }
+  .modes button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  textarea { width:100%; min-height:64px; border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; background:transparent; color:inherit; resize:vertical; }
+  .row { display:flex; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap; }
+  button.go { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  button.go:disabled { opacity:.5; cursor:wait; }
+  .hint { color:var(--muted); font-size:13px; }
+  #answer { white-space:pre-wrap; min-height:48px; }
+  #answer.err { color:var(--err); }
+  .meta { color:var(--muted); font-size:13px; margin-top:10px; word-break:break-all; }
+  .fb button { border:1px solid var(--line); background:transparent; border-radius:8px; padding:4px 10px; cursor:pointer; font-size:16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI monitoring workshop</h1>
+  <p class="sub" id="sub">Every button below calls an LLM through its official SDK. New Relic traces each call.</p>
+
+  <div class="card">
+    <div class="modes" id="modes"></div>
+    <textarea id="msg"></textarea>
+    <div class="row">
+      <button class="go" id="go">Send</button>
+      <span class="hint" id="hint"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="answer">The answer appears here.</div>
+    <div class="meta" id="meta"></div>
+    <div class="row fb" id="fb" hidden>
+      <span class="hint">Was this useful?</span>
+      <button data-r="thumbs_up" title="Good answer">👍</button>
+      <button data-r="thumbs_down" title="Bad answer">👎</button>
+      <span class="hint" id="fbdone"></span>
+    </div>
+  </div>
+</main>
+<script>
+const MODES = {
+  chat:   { label: "Chat",        url: "/api/chat",        q: "What is observability?",              hint: "One chat completion." },
+  stream: { label: "Streaming",   url: "/api/chat/stream", q: "Explain distributed tracing briefly.", hint: "Tokens arrive as they are generated." },
+  rag:    { label: "RAG",         url: "/api/rag",         q: "How much data is in the New Relic free tier?", hint: "Embedding call, retrieval, then a completion." },
+  tool:   { label: "Tool call",   url: "/api/tool",        q: "Where is my order 1001?",             hint: "The model calls get_order_status, then answers." },
+  error:  { label: "Break it",    url: "/api/error",       q: "(this request fails on purpose)",     hint: "Produces an LLM error to find in New Relic." },
+};
+let mode = "chat", traceId = null;
+const $ = id => document.getElementById(id);
+const conv = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+
+function pick(m) {
+  mode = m; $("msg").value = MODES[m].q; $("hint").textContent = MODES[m].hint;
+  [...$("modes").children].forEach(b => b.classList.toggle("on", b.dataset.m === m));
+}
+for (const [m, v] of Object.entries(MODES)) {
+  const b = document.createElement("button"); b.textContent = v.label; b.dataset.m = m; b.onclick = () => pick(m); $("modes").append(b);
+}
+pick("chat");
+fetch("/api/info").then(r => r.json()).then(i => {
+  const sdk = { gemini: "Google Gen AI SDK", anthropic: "Anthropic SDK" }[i.provider] || "OpenAI SDK";
+  document.title = i.model + " - AI monitoring workshop";
+  $("sub").textContent = "Every button below calls " + i.model + " (" + i.provider + ") through the " + sdk + ". New Relic traces each call.";
+}).catch(() => {});
+
+function showMeta(d) {
+  traceId = d.trace_id || null;
+  const bits = [];
+  if (d.model) bits.push("model " + d.model);
+  if (d.duration_ms != null) bits.push(d.duration_ms + " ms");
+  if (d.prompt_tokens != null) bits.push(d.prompt_tokens + " + " + d.completion_tokens + " tokens");
+  if (d.tool_called) bits.push("tool result: " + d.tool_result);
+  if (traceId) bits.push("trace.id " + traceId);
+  $("meta").textContent = bits.join("  ·  ");
+  $("fb").hidden = !traceId; $("fbdone").textContent = "";
+}
+
+$("go").onclick = async () => {
+  const out = $("answer"); out.className = ""; out.textContent = "…"; $("meta").textContent = ""; $("fb").hidden = true;
+  $("go").disabled = true; const t0 = performance.now();
+  try {
+    const res = await fetch(MODES[mode].url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: $("msg").value, conversation_id: conv }) });
+    if (mode === "stream") {
+      out.textContent = ""; const reader = res.body.getReader(), dec = new TextDecoder();
+      for (;;) { const { done, value } = await reader.read(); if (done) break; out.textContent += dec.decode(value, { stream: true }); }
+      showMeta({ trace_id: res.headers.get("X-Trace-Id"), duration_ms: Math.round(performance.now() - t0) });
+    } else {
+      const d = await res.json();
+      if (!res.ok) { out.className = "err"; out.textContent = (d.error || "Error") + ": " + (d.detail || res.status); showMeta({ trace_id: d.trace_id }); $("fb").hidden = true; }
+      else { out.textContent = d.answer; showMeta(d); }
+    }
+  } catch (e) { out.className = "err"; out.textContent = String(e); }
+  $("go").disabled = false;
+};
+
+$("fb").querySelectorAll("button").forEach(b => b.onclick = async () => {
+  await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trace_id: traceId, rating: b.dataset.r }) });
+  $("fbdone").textContent = "Sent to New Relic.";
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# Pinned on purpose: the New Relic agent hooks specific SDK internals.
+newrelic==14.3.0
+openai==3.59.0
+google-genai==3.6.1
+fastapi==0.165.0
+uvicorn==0.54.0
+httpx==0.28.1
