@@ -4,27 +4,35 @@ See what an AI application really does, in your own New Relic account: every pro
 answer, token, latency, error and piece of user feedback, **and the whole path of one
 click as a single distributed trace**. A free account is enough.
 
-You run three small containers on your laptop:
+You run four small containers on your laptop:
 
 ```
- your browser ──> web ──> agent ──> llm
-                   │        │
-                   └────────┴──> New Relic (your account)
+ your browser ──> web ──────> router ──────> agent ──────> llm
+                (New Relic) (OpenTelemetry) (New Relic)
+                   │           │              │
+                   └───────────┴──────────────┴──> New Relic (your account)
 ```
 
-| Container | What it is | In New Relic |
-|---|---|---|
-| `web` | the entry point: a tiny Python app that serves the page and passes your requests on | application `ai-workshop-web`, plus a browser application of the same name |
-| `agent` | a tiny Python app that carries out chats and *default actions* with the model | application `ai-workshop-agent` (this is the AI app) |
-| `llm` | Qwen3-0.6B, a small open model running on your CPU. No API key, nothing leaves your laptop | not an application of its own: it appears as the LLM calls made by `agent` |
+| Container | What it is | Instrumented with | In New Relic |
+|---|---|---|---|
+| `web` | the entry point: a tiny Python app that serves the page and passes your requests on | New Relic agent | application `ai-workshop-web`, plus a browser application of the same name |
+| `router` | a tiny Python app that decides which agent gets each request (there is one agent today) and passes it on | **OpenTelemetry** | service `ai-workshop-router` |
+| `agent` | a tiny Python app that carries out chats and *default actions* with the model | New Relic agent | application `ai-workshop-agent` (this is the AI app) |
+| `llm` | Qwen3-0.6B, a small open model running on your CPU. No API key, nothing leaves your laptop | nothing | not an application of its own: it appears as the LLM calls made by `agent` |
+
+One hop is OpenTelemetry on purpose. Real estates are mixed: some services carry a New
+Relic agent, others were instrumented with OpenTelemetry by another team or a vendor.
+Both speak the same W3C trace headers, so New Relic stitches them into **one trace**,
+and you can see for yourself that it holds in the middle of a request, not only at the
+edges.
 
 ## What you need
 
 - Docker Desktop on Windows or macOS (Intel or Apple Silicon), or Docker Engine with
   Compose v2 on Linux
 - Git
-- About 550 MB of download and 2 GB of free memory for Docker (measured: the three
-  containers use about 1 GB)
+- About 550 MB of download and 2 GB of free memory for Docker (measured: the four
+  containers use about 1.1 GB)
 - A New Relic account
 
 ## 1. New Relic account and licence key
@@ -66,7 +74,7 @@ Docker Desktop must be running. Then, in the same folder:
 docker compose up -d --wait
 ```
 
-The first run downloads two images (about 550 MB). When the command returns, the three
+The first run downloads two images (about 550 MB). When the command returns, the four
 containers are healthy: open <http://localhost:8010>.
 
 Then wait about a minute, until the second status line at the top of the page says
@@ -76,8 +84,8 @@ Then wait about a minute, until the second status line at the top of the page sa
 
 There are two tabs.
 
-**Chat**: type anything and send it. The web app passes it to the agent, the agent asks
-the model. Tick *stream the answer* to get it token by token.
+**Chat**: type anything and send it. The web app passes it to the router, the router to
+the agent, the agent asks the model. Tick *stream the answer* to get it token by token.
 
 **Default actions**: the page only sends the *name* of an action. The agent knows what
 each one means and uses the model to do it:
@@ -103,10 +111,11 @@ You never need to read container logs to know where you stand. The page tells yo
 
 | Line | Meaning |
 |---|---|
-| **Reporting to New Relic (EU or US region)** | both apps are connected with your key |
+| **Reporting to New Relic (EU or US region)** | the services are connected with your key. The line names the three to look for |
+| **Reporting to New Relic, except the router.** followed by a reason | the two New Relic agents are fine; the reason says why the OpenTelemetry hop cannot send |
 | **Not reporting to New Relic.** followed by a reason | the reason says what to fix: wrong kind of key, key incomplete, or New Relic unreachable from your machine |
 | **Traces start at the web app for now.** | normal during the first minute of the very first start. New Relic creates the browser application when your first page view arrives; the lab then switches browser tracing on by itself and **the page reloads itself**. Everything works meanwhile |
-| **Traces start in your browser.** | you are there: every click is now one trace from the browser to the model |
+| **Traces start in your browser.** | you are there: every click is now one trace from the browser, through web, router and agent, to the model |
 
 ## 5. Find it in New Relic
 
@@ -119,9 +128,23 @@ minutes**.
 2. **All capabilities > APM & services > ai-workshop-web > Distributed tracing** (or the
    global **Traces** page) and search for `trace.id = <what you copied>`.
 3. Open it. One click, on one timeline:
-   the browser request, `ai-workshop-web`, the call to `ai-workshop-agent`, and inside
-   the agent the LLM call(s) to the model (plus the tool or embedding call for the
-   actions that have one).
+   the browser request, `ai-workshop-web`, `ai-workshop-router`, `ai-workshop-agent`,
+   and inside the agent the LLM call(s) to the model (plus the tool or embedding call
+   for the actions that have one).
+
+**The OpenTelemetry hop**
+
+In that trace, two spans belong to `ai-workshop-router`: the request it received and the
+call it made to the agent. They are the only ones that did not come from a New Relic
+agent. Click one and look at its attributes:
+
+- `instrumentation.provider = opentelemetry`, `telemetry.sdk.name`, `otel.library.name`:
+  where the span came from;
+- `workshop.route.agent`, `workshop.route.reason`, `workshop.request.kind`: the routing
+  decision, added by three lines of OpenTelemetry code in `app/router.py`.
+
+`ai-workshop-router` is also listed with your other services, next to the two New Relic
+applications, with its own response time, throughput and errors.
 
 **The AI side**
 
@@ -164,10 +187,23 @@ Time to first token on streamed answers:
 FROM LlmChatCompletionSummary SELECT average(time_to_first_token), percentile(duration, 95) WHERE llm.scenario = 'stream' SINCE 30 minutes ago TIMESERIES
 ```
 
-Where the time of a request goes, hop by hop:
+Where the time of a request goes, hop by hop (works for New Relic agents and for
+OpenTelemetry alike):
 
 ```sql
-FROM Transaction SELECT average(duration) FACET appName, name SINCE 30 minutes ago
+FROM Span SELECT count(*), average(duration.ms) WHERE nr.entryPoint IS TRUE OR span.kind = 'server' FACET entity.name, instrumentation.provider SINCE 30 minutes ago
+```
+
+Which spans of one click came from OpenTelemetry (replace the id):
+
+```sql
+FROM Span SELECT count(*) WHERE trace.id = 'PASTE-A-TRACE-ID' FACET entity.name, instrumentation.provider SINCE 1 hour ago
+```
+
+What the router decided:
+
+```sql
+FROM Span SELECT count(*) WHERE workshop.route.agent IS NOT NULL FACET workshop.route.agent, workshop.route.reason, workshop.request.kind SINCE 30 minutes ago
 ```
 
 LLM errors, and what users thought of the answers:
@@ -183,24 +219,27 @@ FROM LlmFeedbackMessage SELECT count(*) FACET rating SINCE 30 minutes ago
 ## 7. Exercises
 
 1. Type your own question in **Chat**. Find that exact prompt in New Relic, then open its
-   trace. Which of the four hops took the longest?
+   trace. Which of the five hops took the longest?
 2. Click **Look up an order**. How many LLM calls did that one click make? Why?
-3. Click **Break it** a few times. Where does the error show up: in `web`, in `agent`,
-   or both? Which different errors can the model return?
+3. Click **Break it** a few times. Where does the error show up: in `web`, in `router`,
+   in `agent`? Which different errors can the model return?
 4. Give an answer a thumbs down. Find the feedback, then the trace it belongs to.
 5. Click **Rate a support ticket** until the model gets one wrong. Find it in New Relic
    without looking at the page.
 6. Add `STREAM_INCLUDE_USAGE=false` to `.env`, run `docker compose up -d` again and send
    a streamed chat. What disappears from New Relic? (Hint: tokens.)
+7. Open any trace. Without reading this page again: which service is the OpenTelemetry
+   one, and which attribute tells you? What did the router decide for that request?
 
 ## How the instrumentation works
 
-There is no tracing code in the two apps. Look at `app/Dockerfile`: both are started
-with `newrelic-admin run-program`, and the New Relic Python agent does the rest:
+**`web` and `agent`: the New Relic agent.** There is no tracing code in these two apps.
+Look at `app/Dockerfile`: both are started with `newrelic-admin run-program`, and the
+New Relic Python agent does the rest:
 
 - it traces the incoming request of each app;
-- in `web`, it adds trace headers to the outgoing call to `agent`, which is how the two
-  apps end up in one trace;
+- in `web`, it adds the W3C trace headers (`traceparent`, `tracestate`) to the outgoing
+  call, which is how the next service ends up in the same trace;
 - in `web`, it inserts the New Relic browser agent into the HTML page, which is how the
   trace can start in your browser;
 - in `agent`, it hooks the OpenAI SDK, which is where the AI monitoring events
@@ -215,9 +254,36 @@ Everything else is configuration, in `docker-compose.yml`:
 | `NEW_RELIC_AI_MONITORING_RECORD_CONTENT_ENABLED=true` | record prompts and answers (off by default) |
 | `NEW_RELIC_CUSTOM_INSIGHTS_EVENTS_MAX_ATTRIBUTE_VALUE=4095` | do not cut long prompts at 255 characters |
 
+**`router`: OpenTelemetry.** Same image, started with `opentelemetry-instrument` instead
+(through `app/otel_start.py`, which only reads your region from the licence key, because
+OpenTelemetry does not know New Relic's regions). The official OpenTelemetry Python
+packages do the work:
+
+- the FastAPI instrumentation makes a span for each request the router receives, and
+  reads the `traceparent` header that `web` sent, so the span joins the trace;
+- the httpx instrumentation makes a span for the call to `agent` and writes a new
+  `traceparent` on it, so the agent's work continues the same trace;
+- spans, metrics and logs go straight to New Relic's OTLP endpoint, with your licence
+  key in the `api-key` header. There is no collector in between.
+
+Its settings, also in `docker-compose.yml`, are standard OpenTelemetry variables:
+
+| Setting | Why |
+|---|---|
+| `OTEL_SERVICE_NAME=ai-workshop-router` | the name of the service in New Relic |
+| `OTEL_PROPAGATORS=tracecontext` | W3C trace headers, the ones New Relic agents send and read |
+| `OTEL_TRACES_SAMPLER=parentbased_always_on` | keep a trace when the caller kept it |
+| `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `..._COMPRESSION=gzip` | what New Relic recommends for OTLP |
+| `OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT=4095` | New Relic's attribute length limit |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` | the metric form New Relic prefers |
+| `OTEL_PYTHON_EXCLUDED_URLS=healthz,api/info` | health checks and status polls are not traces |
+
 The code:
 
-- `app/frontend.py`: the web app. Serves the page, forwards to the agent.
+- `app/frontend.py`: the web app. Serves the page, forwards to the router.
+- `app/router.py`: the router. The list of agents (one) is near the top; `_route()` is
+  where the decision is made and written on the span.
+- `app/otel_start.py`: starts the router under OpenTelemetry (region from the key).
 - `app/agent.py`: the agent. The list of default actions is near the top.
 - `app/llm_openai.py`: how the agent talks to the model. It is the OpenAI SDK with
   `base_url` pointed at the `llm` container. Swap the URL for a real OpenAI endpoint and
@@ -243,6 +309,7 @@ docker compose down --rmi all  # stop and delete the images
 | `Cannot connect to the Docker daemon` / `docker: command not found` | start Docker Desktop and wait until it says it is running |
 | `port is already allocated` | add `APP_PORT=8011` to `.env`, run `docker compose up -d`, open <http://localhost:8011> |
 | App runs, nothing in New Relic after 5 minutes | wrong key type (it must be **INGEST - LICENSE**, ending in `NRAL`), or a company proxy / VPN blocks `collector.newrelic.com` / `collector.eu01.nr-data.net` on port 443. Run `docker compose logs web` and look for `Reporting to:` |
+| The trace has `web` and `agent` but no `router` | the OpenTelemetry endpoint is blocked (`otlp.nr-data.net` / `otlp.eu01.nr-data.net`, port 443) while the agents' endpoint is not. `docker compose run --rm --no-deps web python preflight.py` tells you; `docker compose logs router` shows the export errors |
 | The page says **Not reporting to New Relic** | do what the line says. To check again without starting everything: `docker compose run --rm --no-deps web python preflight.py` |
 | The page stays on **Traces start at the web app** for more than 5 minutes | an ad blocker or tracking protection is probably stopping the New Relic browser agent: switch it off for `localhost` and reload. If the line tells you to, run `docker compose restart web` |
 | The trace has no browser part | it was made before the page said **Traces start in your browser**, or by the traffic generator (which has no browser). Click again and use the new `trace.id` |
@@ -250,10 +317,10 @@ docker compose down --rmi all  # stop and delete the images
 
 ## Optional extras
 
-- **Check your key and network before starting** (three lines of plain-words output):
+- **Check your key and network before starting** (four lines of plain-words output):
   `docker compose run --rm --no-deps web python preflight.py`
 - **Build the images yourself.** Everything that runs is in this repository: `app/` is the
-  two apps, `llm/` packages the model server.
+  three apps (one image), `llm/` packages the model server.
   `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
   (the `llm` build downloads the model, about 400 MB, from Hugging Face).
 - **Use Gemini instead of the local model.** See `docker-compose.gemini.yml`. You need

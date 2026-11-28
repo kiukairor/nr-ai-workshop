@@ -8,6 +8,12 @@ import asyncio
 import os
 import re
 import ssl
+import urllib.error
+import urllib.request
+
+# New Relic's OTLP endpoints, from its OTLP documentation. OpenTelemetry has no
+# "region from the key" logic of its own, so the router derives it here.
+OTLP_ENDPOINTS = {"US": "https://otlp.nr-data.net", "EU": "https://otlp.eu01.nr-data.net"}
 
 
 def license_key() -> str:
@@ -48,3 +54,31 @@ async def reachable(host: str, timeout: float = 5.0) -> bool:
         return True
     except Exception:
         return False
+
+
+def otlp_endpoint(key: str | None = None) -> str | None:
+    """The OTLP endpoint of the key's region, or None for a region this lab does not know."""
+    key = license_key() if key is None else key
+    m = re.match(r"^([a-z]{2,3}\d{2})x", key)
+    if not m:
+        return OTLP_ENDPOINTS["US"]
+    return OTLP_ENDPOINTS["EU"] if m.group(1) == "eu01" else None
+
+
+def otlp_problem(endpoint: str | None = None, key: str | None = None, timeout: float = 15.0) -> str | None:
+    """Send an empty trace export to the OTLP endpoint. None if New Relic accepts it."""
+    key = license_key() if key is None else key
+    endpoint = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or otlp_endpoint(key)
+    if not endpoint:
+        return "cannot tell the OTLP endpoint from this licence key"
+    req = urllib.request.Request(endpoint.rstrip("/") + "/v1/traces", data=b"", method="POST",
+                                 headers={"api-key": key, "Content-Type": "application/x-protobuf"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout):
+            return None
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return f"{endpoint} refused the licence key (HTTP {exc.code}). Wrong key, or a key from another region."
+        return f"{endpoint} answered HTTP {exc.code}"
+    except Exception as exc:
+        return f"cannot reach {endpoint}: {type(exc).__name__}. A VPN, proxy or firewall is probably blocking it."

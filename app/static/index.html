@@ -15,6 +15,7 @@
   .path { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 16px; font-size:13px; }
   .path span { border:1px solid var(--line); border-radius:6px; padding:3px 9px; background:var(--card); }
   .path i { color:var(--muted); font-style:normal; }
+  .path small { color:var(--muted); font-size:11px; }
   .status { margin:0 0 16px; font-size:14px; }
   .status div { padding:6px 10px; border-left:3px solid var(--line); background:var(--card); margin-bottom:4px; border-radius:0 6px 6px 0; }
   .status div.ok { border-left-color:var(--accent); }
@@ -46,7 +47,7 @@
   <h1>AI monitoring workshop</h1>
   <p class="sub" id="sub">One click here becomes one distributed trace in New Relic.</p>
   <div class="path">
-    <span>your browser</span><i>→</i><span>web app</span><i>→</i><span>agent</span><i>→</i><span id="model">the model</span>
+    <span>your browser</span><i>→</i><span>web app</span><i>→</i><span title="instrumented with OpenTelemetry">router <small>OpenTelemetry</small></span><i>→</i><span>agent</span><i>→</i><span id="model">the model</span>
   </div>
   <div class="status">
     <div id="st-nr">New Relic: checking…</div>
@@ -63,7 +64,7 @@
       <div class="row">
         <button class="go" id="go">Send</button>
         <label class="hint"><input type="checkbox" id="stream"> stream the answer</label>
-        <span class="hint">Your message goes to the agent, which asks the model.</span>
+        <span class="hint">Your message goes through the router to the agent, which asks the model.</span>
       </div>
     </div>
     <div id="pane-actions" hidden>
@@ -129,12 +130,14 @@ async function refreshStatus() {
   // 1. New Relic
   if (!nr.connected) line("st-nr", "bad", "<b>Not reporting to New Relic.</b> " + nr.problem);
   else if (nr.agent_app_connected === false) line("st-nr", "wait", "<b>New Relic:</b> the web app is connected, the agent app is still connecting…");
-  else line("st-nr", "ok", "<b>Reporting to New Relic</b> (" + nr.region + " region). Look for <code>" + nr.app + "</code>.");
+  else if (nr.router_problem) line("st-nr", "wait", "<b>Reporting to New Relic, except the router.</b> " + nr.router_problem);
+  else line("st-nr", "ok", "<b>Reporting to New Relic</b> (" + nr.region + " region). Look for <code>" + nr.app + "</code>"
+    + (nr.router_service ? ", <code>" + nr.router_service + "</code> (OpenTelemetry)" : "") + (nr.agent_app ? " and <code>" + nr.agent_app + "</code>" : "") + ".");
   // 2. where traces start
   const inPage = browserTracing();
   let done = false;
   if (!nr.connected) line("st-trace", "bad", "<b>Traces:</b> nothing is recorded until New Relic is connected.");
-  else if (inPage) { done = nr.agent_app_connected !== false; line("st-trace", "ok", "<b>Traces start in your browser.</b> One click = browser → web app → agent → model."); }
+  else if (inPage) { done = nr.agent_app_connected !== false; line("st-trace", "ok", "<b>Traces start in your browser.</b> One click = browser → web app → router → agent → model."); }
   else if (br.tracing && !$("go").disabled && Number(sessionStorage.getItem("nr-reloads") || 0) < 2) {
     // ready on the server: reload once to get the complete browser agent (keep what was typed; never loop)
     sessionStorage.setItem("nr-reloads", Number(sessionStorage.getItem("nr-reloads") || 0) + 1);

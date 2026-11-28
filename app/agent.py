@@ -1,9 +1,9 @@
-"""The agent (app 2 of 2) of the New Relic AI monitoring workshop.
+"""The agent (the AI application) of the New Relic AI monitoring workshop.
 
-    browser  ->  web (frontend.py)  ->  agent (this file)  ->  the model
+    browser  ->  web (frontend.py)  ->  router (router.py)  ->  agent (this file)  ->  the model
 
-A small FastAPI service with no page of its own. The web app sends it either a free
-chat message or the name of a *default action*; the agent looks the action up in its
+A small FastAPI service with no page of its own. The web app sends, through the router,
+either a free chat message or the name of a *default action*; the agent looks the action up in its
 list (ACTIONS below) and carries it out with the model, through an official SDK:
 
   LLM_PROVIDER=local    OpenAI SDK -> local Qwen model, no key      llm_openai.py
@@ -242,6 +242,7 @@ async def info():
         "provider": LLM_PROVIDER,
         "model": llm.model,
         "newrelic_connected": newrelic.agent.application_settings() is not None,
+        "newrelic_app": os.getenv("NEW_RELIC_APP_NAME", ""),
         "actions": [{"id": name, "label": label, "about": about} for name, (label, about, _) in ACTIONS.items()],
     }
 

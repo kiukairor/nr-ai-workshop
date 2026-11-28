@@ -27,4 +27,5 @@ and inside the image under `/licenses`.
 Python 3.12 (official `python:3.12-slim` image) and the packages pinned in
 `app/requirements.txt`, each under its own licence: New Relic Python agent (Apache-2.0),
 OpenAI Python SDK (Apache-2.0), Google Gen AI SDK (Apache-2.0), FastAPI (MIT),
-Uvicorn (BSD-3-Clause), HTTPX (BSD-3-Clause), and their dependencies.
+Uvicorn (BSD-3-Clause), HTTPX (BSD-3-Clause), the OpenTelemetry Python SDK, OTLP exporter
+and FastAPI / HTTPX instrumentations (Apache-2.0), and their dependencies.

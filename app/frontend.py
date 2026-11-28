@@ -1,15 +1,17 @@
-"""The web app (app 1 of 2) of the New Relic AI monitoring workshop.
+"""The web app (the entry point) of the New Relic AI monitoring workshop.
 
-    browser  ->  web (this file)  ->  agent (agent.py)  ->  the model
+    browser  ->  web (this file)  ->  router (router.py)  ->  agent (agent.py)  ->  the model
 
-It serves the page and passes every request on to the agent over HTTP. It never talks
-to the model itself. That hop is the point: one click becomes one distributed trace
-across the browser, this app, the agent and the LLM call.
+It serves the page and passes every request on to the router over HTTP, which hands it
+to the agent. It never talks to the model itself. Those hops are the point: one click
+becomes one distributed trace across the browser, this app, the router, the agent and
+the LLM call.
 
 There is no tracing code here either. The New Relic Python agent (started by
 `newrelic-admin run-program`, see the Dockerfile):
-  * traces the incoming request and the outgoing httpx call, and adds the trace
-    headers to that call so the agent's work joins the same trace;
+  * traces the incoming request and the outgoing httpx call, and adds the W3C trace
+    headers to that call so the router's and the agent's work join the same trace
+    (the router is instrumented with OpenTelemetry, which reads the same headers);
   * inserts the New Relic browser agent into the HTML page by itself, which is what
     makes the trace start in the browser.
 The one New Relic-specific helper is the "browser tracing" warm-up further down, which
@@ -33,7 +35,7 @@ import nrcheck
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("web")
 
-AGENT_URL = (os.getenv("AGENT_URL") or "http://agent:8000").rstrip("/")
+ROUTER_URL = (os.getenv("ROUTER_URL") or "http://router:8000").rstrip("/")
 LOADGEN_ENABLED = (os.getenv("LOADGEN_ENABLED") or "true").lower() == "true"
 LOADGEN_INTERVAL = float(os.getenv("LOADGEN_INTERVAL_SECONDS") or 20)
 LOADGEN_MAX_REQUESTS = int(os.getenv("LOADGEN_MAX_REQUESTS") or 0)  # 0 = never stop
@@ -42,22 +44,22 @@ with open(os.path.join(os.path.dirname(__file__), "static", "index.html"), encod
     INDEX_HTML = _f.read()
 
 app = FastAPI(title="New Relic AI monitoring workshop: web")
-agent: httpx.AsyncClient  # created at startup
+downstream: httpx.AsyncClient  # created at startup; talks to the router
 _background: list[asyncio.Task] = []  # keeps the background tasks referenced
 
 
-def _agent_down(exc: Exception) -> JSONResponse:
+def _downstream_down(exc: Exception) -> JSONResponse:
     newrelic.agent.notice_error()
-    return JSONResponse(status_code=503, content={"error": "agent unavailable", "detail": f"{type(exc).__name__}: {exc}"[:300],
+    return JSONResponse(status_code=503, content={"error": "router unavailable", "detail": f"{type(exc).__name__}: {exc}"[:300],
                                                   "trace_id": newrelic.agent.current_trace_id()})
 
 
 async def _forward(path: str, payload: dict) -> JSONResponse:
-    """POST the payload to the agent and hand its answer (and status code) back to the browser."""
+    """POST the payload to the router and hand the answer (and status code) back to the browser."""
     try:
-        r = await agent.post(path, json=payload)
+        r = await downstream.post(path, json=payload)
     except httpx.HTTPError as exc:
-        return _agent_down(exc)
+        return _downstream_down(exc)
     return JSONResponse(status_code=r.status_code, content=r.json())
 
 
@@ -80,9 +82,9 @@ async def healthz():
 async def info():
     newrelic.agent.ignore_transaction()
     try:
-        return (await agent.get("/api/info")).json()
+        return (await downstream.get("/api/info")).json()
     except httpx.HTTPError as exc:
-        return JSONResponse(status_code=503, content={"error": "agent unavailable", "detail": str(exc)[:300]})
+        return JSONResponse(status_code=503, content={"error": "router unavailable", "detail": str(exc)[:300]})
 
 
 # --- browser tracing ------------------------------------------------------------
@@ -134,9 +136,13 @@ async def status():
     if not connected:
         nr["problem"] = await _why_not_connected()
     try:
-        nr["agent_app_connected"] = bool((await agent.get("/api/info", timeout=5)).json().get("newrelic_connected"))
+        info = (await downstream.get("/api/info", timeout=5)).json()
+        nr["agent_app_connected"] = bool(info.get("newrelic_connected"))
+        nr["router_service"] = (info.get("router") or {}).get("service") or ""
+        nr["router_problem"] = (info.get("router") or {}).get("problem")
+        nr["agent_app"] = info.get("newrelic_app") or ""
     except Exception:
-        nr["agent_app_connected"] = None  # the agent container is not answering
+        nr["agent_app_connected"] = None  # the router or the agent container is not answering
     browser = _browser_config()
     browser["state"] = "on" if browser["tracing"] else _warmup
     return {"newrelic": nr, "browser": browser}
@@ -199,11 +205,11 @@ async def feedback(payload: dict = Body(...)):
 
 @app.post("/api/chat/stream")
 async def chat_stream(payload: dict = Body(...)):
-    """Pass the agent's token stream straight through to the browser."""
+    """Pass the token stream (agent -> router -> here) straight through to the browser."""
     try:
-        upstream = await agent.send(agent.build_request("POST", "/api/chat/stream", json=payload), stream=True)
+        upstream = await downstream.send(downstream.build_request("POST", "/api/chat/stream", json=payload), stream=True)
     except httpx.HTTPError as exc:
-        return _agent_down(exc)
+        return _downstream_down(exc)
 
     async def relay():
         try:
@@ -218,7 +224,7 @@ async def chat_stream(payload: dict = Body(...)):
 
 # --- built-in traffic generator ------------------------------------------------
 # Calls this app's own endpoints, so every generated request is a full
-# web -> agent -> model trace (without a browser span: there is no browser).
+# web -> router -> agent -> model trace (without a browser span: there is no browser).
 QUESTIONS = [
     "What is observability?",
     "Explain distributed tracing in one sentence.",
@@ -235,7 +241,7 @@ async def _loadgen():
         actions: list[str] = []
         while not actions:  # wait until the agent answers
             try:
-                actions = [a["id"] for a in (await agent.get("/api/info")).json()["actions"]]
+                actions = [a["id"] for a in (await downstream.get("/api/info")).json()["actions"]]
             except Exception:
                 await asyncio.sleep(3)
         limit = f", stops after {LOADGEN_MAX_REQUESTS} requests" if LOADGEN_MAX_REQUESTS else ""
@@ -273,9 +279,9 @@ async def _loadgen():
 
 @app.on_event("startup")
 async def _startup():
-    global agent
-    agent = httpx.AsyncClient(base_url=AGENT_URL, timeout=180)
-    log.info("web ready. Requests are passed on to the agent at %s", AGENT_URL)
+    global downstream
+    downstream = httpx.AsyncClient(base_url=ROUTER_URL, timeout=180)
+    log.info("web ready. Requests are passed on to the router at %s", ROUTER_URL)
     _background.append(asyncio.create_task(_browser_tracing_warmup()))
     if LOADGEN_ENABLED:
         _background.append(asyncio.create_task(_loadgen()))

@@ -5,3 +5,9 @@ google-genai==3.6.1
 fastapi==0.165.0
 uvicorn==0.54.0
 httpx==0.28.1
+# The router is the one service instrumented with OpenTelemetry instead of the New Relic
+# agent. These are only active in that container (started by opentelemetry-instrument).
+opentelemetry-distro==0.66b2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-instrumentation-fastapi==0.66b2
+opentelemetry-instrumentation-httpx==0.66b2

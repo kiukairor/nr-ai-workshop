@@ -12,7 +12,10 @@ EXPOSE 8000
 # The New Relic agent is attached here, not in the code. It is configured
 # entirely by NEW_RELIC_* environment variables (see docker-compose.yml).
 ENTRYPOINT ["newrelic-admin", "run-program"]
-# One image, two roles. docker-compose.yml starts it twice:
-#   web   : uvicorn frontend:app   (the page, passes requests on to the agent)
-#   agent : uvicorn agent:app      (carries out chats and actions with the model)
+# One image, three roles. docker-compose.yml starts it three times:
+#   web    : uvicorn frontend:app   (the page, passes requests on to the router)
+#   agent  : uvicorn agent:app      (carries out chats and actions with the model)
+#   router : uvicorn router:app     (picks the agent and passes the request on). This one
+#            replaces the entrypoint with `python otel_start.py`: OpenTelemetry instead of
+#            the New Relic agent.
 CMD ["uvicorn", "agent:app", "--host", "0.0.0.0", "--port", "8000"]
