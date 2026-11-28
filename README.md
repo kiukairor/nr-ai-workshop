@@ -66,10 +66,11 @@ Docker Desktop must be running. Then, in the same folder:
 docker compose up -d --wait
 ```
 
-The first run downloads two images. When the command returns, open
-<http://localhost:8010>.
+The first run downloads two images (about 550 MB). When the command returns, the three
+containers are healthy: open <http://localhost:8010>.
 
-`docker compose ps` should show `llm`, `agent` and `web` as `healthy`.
+Then wait about a minute, until the second status line at the top of the page says
+**Traces start in your browser** (it switches by itself). That is all.
 
 ## 4. Use the page
 
@@ -96,16 +97,16 @@ do not click.
 The model is tiny and sometimes wrong. That is useful: go and find the wrong answers in
 New Relic.
 
-### The "browser tracing" badge
+### The two status lines at the top of the page
 
-Top right of the page:
+You never need to read container logs to know where you stand. The page tells you:
 
-- **browser tracing: warming up**: normal on the very first start. New Relic creates the
-  browser application when your first page view arrives, and needs a few minutes to
-  hand the page everything a trace header requires. Everything works meanwhile; your
-  traces just start at `web` instead of in the browser. **The page reloads itself** when
-  it is ready.
-- **browser tracing: on**: every click now starts its trace in your browser.
+| Line | Meaning |
+|---|---|
+| **Reporting to New Relic (EU or US region)** | both apps are connected with your key |
+| **Not reporting to New Relic.** followed by a reason | the reason says what to fix: wrong kind of key, key incomplete, or New Relic unreachable from your machine |
+| **Traces start at the web app for now.** | normal during the first minute of the very first start. New Relic creates the browser application when your first page view arrives; the lab then switches browser tracing on by itself and **the page reloads itself**. Everything works meanwhile |
+| **Traces start in your browser.** | you are there: every click is now one trace from the browser to the model |
 
 ## 5. Find it in New Relic
 
@@ -242,12 +243,15 @@ docker compose down --rmi all  # stop and delete the images
 | `Cannot connect to the Docker daemon` / `docker: command not found` | start Docker Desktop and wait until it says it is running |
 | `port is already allocated` | add `APP_PORT=8011` to `.env`, run `docker compose up -d`, open <http://localhost:8011> |
 | App runs, nothing in New Relic after 5 minutes | wrong key type (it must be **INGEST - LICENSE**, ending in `NRAL`), or a company proxy / VPN blocks `collector.newrelic.com` / `collector.eu01.nr-data.net` on port 443. Run `docker compose logs web` and look for `Reporting to:` |
-| Badge stays on **warming up** for more than 10 minutes | run `docker compose restart web`, then reload the page. An ad blocker can also stop the browser agent: switch it off for `localhost` |
-| The trace has no browser part | it was made before the badge turned to **on**, or by the traffic generator (which has no browser). Click again and use the new `trace.id` |
+| The page says **Not reporting to New Relic** | do what the line says. To check again without starting everything: `docker compose run --rm --no-deps web python preflight.py` |
+| The page stays on **Traces start at the web app** for more than 5 minutes | an ad blocker or tracking protection is probably stopping the New Relic browser agent: switch it off for `localhost` and reload. If the line tells you to, run `docker compose restart web` |
+| The trace has no browser part | it was made before the page said **Traces start in your browser**, or by the traffic generator (which has no browser). Click again and use the new `trace.id` |
 | Answers are slow | it is a CPU-only model; give Docker more CPUs in Docker Desktop > Settings > Resources |
 
 ## Optional extras
 
+- **Check your key and network before starting** (three lines of plain-words output):
+  `docker compose run --rm --no-deps web python preflight.py`
 - **Build the images yourself.** Everything that runs is in this repository: `app/` is the
   two apps, `llm/` packages the model server.
   `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`

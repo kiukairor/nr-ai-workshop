@@ -15,9 +15,12 @@
   .path { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 16px; font-size:13px; }
   .path span { border:1px solid var(--line); border-radius:6px; padding:3px 9px; background:var(--card); }
   .path i { color:var(--muted); font-style:normal; }
-  .path .pill { margin-left:auto; border-radius:999px; }
-  .pill.on { border-color:var(--accent); color:var(--accent); }
-  .pill.wait { border-color:var(--warn); color:var(--warn); }
+  .status { margin:0 0 16px; font-size:14px; }
+  .status div { padding:6px 10px; border-left:3px solid var(--line); background:var(--card); margin-bottom:4px; border-radius:0 6px 6px 0; }
+  .status div.ok { border-left-color:var(--accent); }
+  .status div.wait { border-left-color:var(--warn); }
+  .status div.bad { border-left-color:var(--err); }
+  .status code { font-size:13px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:12px; }
   .tabs { display:flex; gap:6px; margin-bottom:14px; }
   .tabs button, .actions button { border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:999px; padding:6px 14px; cursor:pointer; font:inherit; }
@@ -44,7 +47,10 @@
   <p class="sub" id="sub">One click here becomes one distributed trace in New Relic.</p>
   <div class="path">
     <span>your browser</span><i>→</i><span>web app</span><i>→</i><span>agent</span><i>→</i><span id="model">the model</span>
-    <span class="pill" id="pill" title="">browser tracing: checking</span>
+  </div>
+  <div class="status">
+    <div id="st-nr">New Relic: checking…</div>
+    <div id="st-trace">Traces: checking…</div>
   </div>
 
   <div class="card">
@@ -108,30 +114,40 @@ async function loadInfo() {
 }
 loadInfo();
 
-// --- is the trace starting in the browser? -------------------------------------
+// --- status: is New Relic connected, and where do traces start right now? ----------
 // The New Relic browser agent is inserted into this page by the APM agent of the web
 // app. It can only start a trace once its configuration carries the account and
-// application ids, which New Relic sends a few minutes after the very first page view
-// of a new app. Until then everything works; the trace just starts at the web app.
+// application ids, which New Relic can only send after the very first page view of a
+// new app. The web app takes care of that; this page says where things stand and
+// reloads itself once when the complete browser agent is available.
 function browserTracing() { const c = window.NREUM && NREUM.loader_config; return !!(c && c.accountID && c.agentID); }
-function pill(cls, text, title) { const p = $("pill"); p.className = "pill " + cls; p.textContent = text; p.title = title; }
-async function checkTracing() {
-  if (browserTracing()) return pill("on", "browser tracing: on", "The trace starts in this browser tab.");
-  if (!window.NREUM) return pill("wait", "browser tracing: off", "No New Relic browser agent in this page. The trace starts at the web app.");
-  pill("wait", "browser tracing: warming up", "First start of a new app: New Relic needs a few minutes. This page reloads by itself; until then the trace starts at the web app.");
-  try {
-    const s = await (await fetch("/api/browser-status")).json();
-    // ready: reload once to get the complete browser agent (keep what was typed; never loop)
-    const tries = Number(sessionStorage.getItem("nr-reloads") || 0);
-    if (s.distributed_tracing && !$("go").disabled && tries < 2) {
-      sessionStorage.setItem("nr-reloads", tries + 1); sessionStorage.setItem("nr-msg", $("msg").value);
-      return location.reload();
-    }
-  } catch (e) {}
-  setTimeout(checkTracing, 15000);
+function line(id, cls, html) { const e = $(id); e.className = cls; e.innerHTML = html; }
+async function refreshStatus() {
+  let s;
+  try { s = await (await fetch("/api/status")).json(); } catch (e) { return setTimeout(refreshStatus, 5000); }
+  const nr = s.newrelic, br = s.browser;
+  // 1. New Relic
+  if (!nr.connected) line("st-nr", "bad", "<b>Not reporting to New Relic.</b> " + nr.problem);
+  else if (nr.agent_app_connected === false) line("st-nr", "wait", "<b>New Relic:</b> the web app is connected, the agent app is still connecting…");
+  else line("st-nr", "ok", "<b>Reporting to New Relic</b> (" + nr.region + " region). Look for <code>" + nr.app + "</code>.");
+  // 2. where traces start
+  const inPage = browserTracing();
+  let done = false;
+  if (!nr.connected) line("st-trace", "bad", "<b>Traces:</b> nothing is recorded until New Relic is connected.");
+  else if (inPage) { done = nr.agent_app_connected !== false; line("st-trace", "ok", "<b>Traces start in your browser.</b> One click = browser → web app → agent → model."); }
+  else if (br.tracing && !$("go").disabled && Number(sessionStorage.getItem("nr-reloads") || 0) < 2) {
+    // ready on the server: reload once to get the complete browser agent (keep what was typed; never loop)
+    sessionStorage.setItem("nr-reloads", Number(sessionStorage.getItem("nr-reloads") || 0) + 1);
+    sessionStorage.setItem("nr-msg", $("msg").value);
+    return location.reload();
+  }
+  else if (br.state === "gave_up") line("st-trace", "bad", "<b>Traces start at the web app, not in your browser.</b> Browser tracing did not switch on. Run <code>docker compose restart web</code>, then reload this page.");
+  else if (!br.agent && !window.NREUM) line("st-trace", "wait", "<b>Traces start at the web app.</b> New Relic has not added its browser agent to this page (see “It does not work” in the README).");
+  else line("st-trace", "wait", "<b>Traces start at the web app for now.</b> Browser tracing is switching on (first start of a new app: about a minute). This page reloads by itself.");
+  if (!done) setTimeout(refreshStatus, 8000);
 }
 if (sessionStorage.getItem("nr-msg")) { $("msg").value = sessionStorage.getItem("nr-msg"); sessionStorage.removeItem("nr-msg"); }
-checkTracing();
+refreshStatus();
 
 // --- send a request and show the answer ------------------------------------------
 function busy(on) { $("go").disabled = on; document.querySelectorAll("#actions button").forEach(b => b.disabled = on); }

@@ -28,6 +28,8 @@ import newrelic.agent
 from fastapi import Body, FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
+import nrcheck
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("web")
 
@@ -93,25 +95,51 @@ async def info():
 #
 # So: once a first page view has been served, this app asks its New Relic agent to
 # reconnect (the same internal restart the agent does when New Relic tells it to), a few
-# times if needed. The page polls /api/browser-status and reloads itself when it flips.
-# Until then everything works; traces just start at this app instead of in the browser.
+# times if needed. The page polls /api/status, says in plain words where traces start
+# right now, and reloads itself when it flips. Until then everything works; traces just
+# start at this app instead of in the browser.
 _first_page_view = 0.0
+_started = time.monotonic()
+_warmup = "waiting"  # waiting -> warming -> on | gave_up
+_network: dict = {"at": 0.0, "ok": True}
 
 
 def _browser_config() -> dict:
     settings = newrelic.agent.application_settings()
     loader = (getattr(settings, "js_agent_loader", None) or "") if settings else ""
-    return {
-        "agent_connected": settings is not None,
-        "browser_agent": bool(loader),
-        "distributed_tracing": '"accountID"' in loader and '"agentID"' in loader,
-    }
+    return {"agent": bool(loader), "tracing": '"accountID"' in loader and '"agentID"' in loader}
 
 
-@app.get("/api/browser-status")
-async def browser_status():
+async def _why_not_connected() -> str:
+    """The New Relic agent of this app has no session. Say why, in plain words."""
+    problem = nrcheck.key_problem()
+    if problem:
+        return problem
+    if time.monotonic() - _network["at"] > 20:
+        _network.update(at=time.monotonic(), ok=await nrcheck.reachable(nrcheck.collector_host()))
+    if not _network["ok"]:
+        return f"Cannot reach {nrcheck.collector_host()} on port 443. A VPN, proxy or firewall is probably blocking it."
+    if time.monotonic() - _started < 30:
+        return "Still connecting. Give it a few seconds."
+    return "New Relic did not accept the licence key. Copy the INGEST - LICENSE key again (all 40 characters) into .env, then run: docker compose up -d"
+
+
+@app.get("/api/status")
+async def status():
+    """What the page shows at the top: is New Relic connected, and where do traces start?"""
     newrelic.agent.ignore_transaction()
-    return _browser_config()
+    settings = newrelic.agent.application_settings()
+    connected = settings is not None
+    nr = {"connected": connected, "region": nrcheck.region(), "app": os.getenv("NEW_RELIC_APP_NAME", "")}
+    if not connected:
+        nr["problem"] = await _why_not_connected()
+    try:
+        nr["agent_app_connected"] = bool((await agent.get("/api/info", timeout=5)).json().get("newrelic_connected"))
+    except Exception:
+        nr["agent_app_connected"] = None  # the agent container is not answering
+    browser = _browser_config()
+    browser["state"] = "on" if browser["tracing"] else _warmup
+    return {"newrelic": nr, "browser": browser}
 
 
 def _reconnect_newrelic_agent():
@@ -123,15 +151,20 @@ def _reconnect_newrelic_agent():
 
 
 async def _browser_tracing_warmup():
+    global _warmup
     attempts = 0
     while attempts < 10:
-        await asyncio.sleep(20)
+        await asyncio.sleep(10)
         state = _browser_config()
-        if state["distributed_tracing"]:
+        if state["tracing"]:
+            _warmup = "on"
             log.info("browser tracing is on: the page now starts its traces in the browser")
             return
         # nothing to do before New Relic has seen a page view (and had a moment to register it)
-        if not state["browser_agent"] or not _first_page_view or time.monotonic() - _first_page_view < 40:
+        if not state["agent"] or not _first_page_view:
+            continue
+        _warmup = "warming"
+        if time.monotonic() - _first_page_view < 30:
             continue
         attempts += 1
         log.info("browser tracing: asking New Relic for the complete browser configuration (attempt %d)", attempts)
@@ -139,7 +172,13 @@ async def _browser_tracing_warmup():
             await asyncio.to_thread(_reconnect_newrelic_agent)
         except Exception as exc:
             log.warning("browser tracing: reconnect failed: %s", exc)
-        await asyncio.sleep(25)  # give the agent time to reconnect before looking again
+            break
+        await asyncio.sleep(20)  # give the agent time to reconnect before looking again
+    if _browser_config()["tracing"]:
+        _warmup = "on"
+        log.info("browser tracing is on: the page now starts its traces in the browser")
+        return
+    _warmup = "gave_up"
     log.warning("browser tracing is still off. Traces start at this app. Try: docker compose restart web")
 
 

@@ -241,6 +241,7 @@ async def info():
     return {
         "provider": LLM_PROVIDER,
         "model": llm.model,
+        "newrelic_connected": newrelic.agent.application_settings() is not None,
         "actions": [{"id": name, "label": label, "about": about} for name, (label, about, _) in ACTIONS.items()],
     }
 
