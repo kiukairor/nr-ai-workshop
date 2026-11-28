@@ -5,22 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI monitoring workshop</title>
 <style>
-  :root { --bg:#f6f7f8; --card:#fff; --ink:#1d252c; --muted:#6b7780; --accent:#00ac69; --line:#dfe3e6; --err:#c0392b; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#12171b; --card:#1d252c; --ink:#e9edef; --muted:#93a0a8; --line:#2f3a42; } }
+  :root { --bg:#f6f7f8; --card:#fff; --ink:#1d252c; --muted:#6b7780; --accent:#00ac69; --line:#dfe3e6; --err:#c0392b; --warn:#b7791f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12171b; --card:#1d252c; --ink:#e9edef; --muted:#93a0a8; --line:#2f3a42; --warn:#e0a84a; } }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
   main { max-width:760px; margin:0 auto; padding:24px 16px 48px; }
   h1 { font-size:20px; margin:0 0 4px; }
-  p.sub { color:var(--muted); margin:0 0 16px; }
+  p.sub { color:var(--muted); margin:0 0 12px; }
+  .path { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 16px; font-size:13px; }
+  .path span { border:1px solid var(--line); border-radius:6px; padding:3px 9px; background:var(--card); }
+  .path i { color:var(--muted); font-style:normal; }
+  .path .pill { margin-left:auto; border-radius:999px; }
+  .pill.on { border-color:var(--accent); color:var(--accent); }
+  .pill.wait { border-color:var(--warn); color:var(--warn); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:12px; }
-  .modes { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
-  .modes button { border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:999px; padding:6px 12px; cursor:pointer; font:inherit; }
-  .modes button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .tabs { display:flex; gap:6px; margin-bottom:14px; }
+  .tabs button, .actions button { border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:999px; padding:6px 14px; cursor:pointer; font:inherit; }
+  .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .actions { display:flex; flex-direction:column; gap:8px; }
+  .actions button { border-radius:8px; text-align:left; padding:9px 12px; }
+  .actions button:hover { border-color:var(--accent); }
+  .actions button small { display:block; color:var(--muted); }
+  .actions button:disabled, button.go:disabled { opacity:.5; cursor:wait; }
   textarea { width:100%; min-height:64px; border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; background:transparent; color:inherit; resize:vertical; }
-  .row { display:flex; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap; }
+  .row { display:flex; gap:10px; align-items:center; margin-top:10px; flex-wrap:wrap; }
   button.go { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 18px; font:inherit; font-weight:600; cursor:pointer; }
-  button.go:disabled { opacity:.5; cursor:wait; }
   .hint { color:var(--muted); font-size:13px; }
+  #worked { color:var(--muted); font-size:13px; margin-bottom:8px; white-space:pre-wrap; }
   #answer { white-space:pre-wrap; min-height:48px; }
   #answer.err { color:var(--err); }
   .meta { color:var(--muted); font-size:13px; margin-top:10px; word-break:break-all; }
@@ -30,18 +41,33 @@
 <body>
 <main>
   <h1>AI monitoring workshop</h1>
-  <p class="sub" id="sub">Every button below calls an LLM through its official SDK. New Relic traces each call.</p>
+  <p class="sub" id="sub">One click here becomes one distributed trace in New Relic.</p>
+  <div class="path">
+    <span>your browser</span><i>→</i><span>web app</span><i>→</i><span>agent</span><i>→</i><span id="model">the model</span>
+    <span class="pill" id="pill" title="">browser tracing: checking</span>
+  </div>
 
   <div class="card">
-    <div class="modes" id="modes"></div>
-    <textarea id="msg"></textarea>
-    <div class="row">
-      <button class="go" id="go">Send</button>
-      <span class="hint" id="hint"></span>
+    <div class="tabs">
+      <button id="tab-chat" class="on">Chat</button>
+      <button id="tab-actions">Default actions</button>
+    </div>
+    <div id="pane-chat">
+      <textarea id="msg">What is observability?</textarea>
+      <div class="row">
+        <button class="go" id="go">Send</button>
+        <label class="hint"><input type="checkbox" id="stream"> stream the answer</label>
+        <span class="hint">Your message goes to the agent, which asks the model.</span>
+      </div>
+    </div>
+    <div id="pane-actions" hidden>
+      <p class="hint" style="margin-top:0">You only send the name of an action. The agent knows what each one means and uses the model to do it.</p>
+      <div class="actions" id="actions"></div>
     </div>
   </div>
 
   <div class="card">
+    <div id="worked"></div>
     <div id="answer">The answer appears here.</div>
     <div class="meta" id="meta"></div>
     <div class="row fb" id="fb" hidden>
@@ -53,31 +79,62 @@
   </div>
 </main>
 <script>
-const MODES = {
-  chat:   { label: "Chat",        url: "/api/chat",        q: "What is observability?",              hint: "One chat completion." },
-  stream: { label: "Streaming",   url: "/api/chat/stream", q: "Explain distributed tracing briefly.", hint: "Tokens arrive as they are generated." },
-  rag:    { label: "RAG",         url: "/api/rag",         q: "How much data is in the New Relic free tier?", hint: "Embedding call, retrieval, then a completion." },
-  tool:   { label: "Tool call",   url: "/api/tool",        q: "Where is my order 1001?",             hint: "The model calls get_order_status, then answers." },
-  error:  { label: "Break it",    url: "/api/error",       q: "(this request fails on purpose)",     hint: "Produces an LLM error to find in New Relic." },
-};
-let mode = "chat", traceId = null;
 const $ = id => document.getElementById(id);
 const conv = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+let traceId = null;
 
-function pick(m) {
-  mode = m; $("msg").value = MODES[m].q; $("hint").textContent = MODES[m].hint;
-  [...$("modes").children].forEach(b => b.classList.toggle("on", b.dataset.m === m));
+// --- tabs --------------------------------------------------------------------
+function tab(name) {
+  for (const t of ["chat", "actions"]) { $("tab-" + t).classList.toggle("on", t === name); $("pane-" + t).hidden = t !== name; }
 }
-for (const [m, v] of Object.entries(MODES)) {
-  const b = document.createElement("button"); b.textContent = v.label; b.dataset.m = m; b.onclick = () => pick(m); $("modes").append(b);
-}
-pick("chat");
-fetch("/api/info").then(r => r.json()).then(i => {
-  const sdk = { gemini: "Google Gen AI SDK", anthropic: "Anthropic SDK" }[i.provider] || "OpenAI SDK";
-  document.title = i.model + " - AI monitoring workshop";
-  $("sub").textContent = "Every button below calls " + i.model + " (" + i.provider + ") through the " + sdk + ". New Relic traces each call.";
-}).catch(() => {});
+$("tab-chat").onclick = () => tab("chat");
+$("tab-actions").onclick = () => tab("actions");
 
+// --- what the agent offers ---------------------------------------------------
+async function loadInfo() {
+  try {
+    const i = await (await fetch("/api/info")).json();
+    if (!i.actions) throw new Error("agent not ready");
+    document.title = i.model + " - AI monitoring workshop";
+    $("model").textContent = i.model;
+    $("actions").replaceChildren(...i.actions.map(a => {
+      const b = document.createElement("button");
+      b.dataset.action = a.id; b.textContent = a.label;
+      const s = document.createElement("small"); s.textContent = a.about; b.append(s);
+      b.onclick = () => run("/api/action", { action: a.id, conversation_id: conv }, false);
+      return b;
+    }));
+  } catch (e) { setTimeout(loadInfo, 3000); }
+}
+loadInfo();
+
+// --- is the trace starting in the browser? -------------------------------------
+// The New Relic browser agent is inserted into this page by the APM agent of the web
+// app. It can only start a trace once its configuration carries the account and
+// application ids, which New Relic sends a few minutes after the very first page view
+// of a new app. Until then everything works; the trace just starts at the web app.
+function browserTracing() { const c = window.NREUM && NREUM.loader_config; return !!(c && c.accountID && c.agentID); }
+function pill(cls, text, title) { const p = $("pill"); p.className = "pill " + cls; p.textContent = text; p.title = title; }
+async function checkTracing() {
+  if (browserTracing()) return pill("on", "browser tracing: on", "The trace starts in this browser tab.");
+  if (!window.NREUM) return pill("wait", "browser tracing: off", "No New Relic browser agent in this page. The trace starts at the web app.");
+  pill("wait", "browser tracing: warming up", "First start of a new app: New Relic needs a few minutes. This page reloads by itself; until then the trace starts at the web app.");
+  try {
+    const s = await (await fetch("/api/browser-status")).json();
+    // ready: reload once to get the complete browser agent (keep what was typed; never loop)
+    const tries = Number(sessionStorage.getItem("nr-reloads") || 0);
+    if (s.distributed_tracing && !$("go").disabled && tries < 2) {
+      sessionStorage.setItem("nr-reloads", tries + 1); sessionStorage.setItem("nr-msg", $("msg").value);
+      return location.reload();
+    }
+  } catch (e) {}
+  setTimeout(checkTracing, 15000);
+}
+if (sessionStorage.getItem("nr-msg")) { $("msg").value = sessionStorage.getItem("nr-msg"); sessionStorage.removeItem("nr-msg"); }
+checkTracing();
+
+// --- send a request and show the answer ------------------------------------------
+function busy(on) { $("go").disabled = on; document.querySelectorAll("#actions button").forEach(b => b.disabled = on); }
 function showMeta(d) {
   traceId = d.trace_id || null;
   const bits = [];
@@ -89,24 +146,27 @@ function showMeta(d) {
   $("meta").textContent = bits.join("  ·  ");
   $("fb").hidden = !traceId; $("fbdone").textContent = "";
 }
-
-$("go").onclick = async () => {
-  const out = $("answer"); out.className = ""; out.textContent = "…"; $("meta").textContent = ""; $("fb").hidden = true;
-  $("go").disabled = true; const t0 = performance.now();
+async function run(url, body, stream) {
+  const out = $("answer"); out.className = ""; out.textContent = "…"; $("worked").textContent = ""; $("meta").textContent = ""; $("fb").hidden = true;
+  busy(true); const t0 = performance.now();
   try {
-    const res = await fetch(MODES[mode].url, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: $("msg").value, conversation_id: conv }) });
-    if (mode === "stream") {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (stream && res.ok) {
       out.textContent = ""; const reader = res.body.getReader(), dec = new TextDecoder();
       for (;;) { const { done, value } = await reader.read(); if (done) break; out.textContent += dec.decode(value, { stream: true }); }
       showMeta({ trace_id: res.headers.get("X-Trace-Id"), duration_ms: Math.round(performance.now() - t0) });
     } else {
       const d = await res.json();
+      if (d.input) $("worked").textContent = "The agent worked on: " + d.input;
       if (!res.ok) { out.className = "err"; out.textContent = (d.error || "Error") + ": " + (d.detail || res.status); showMeta({ trace_id: d.trace_id }); $("fb").hidden = true; }
       else { out.textContent = d.answer; showMeta(d); }
     }
   } catch (e) { out.className = "err"; out.textContent = String(e); }
-  $("go").disabled = false;
+  busy(false);
+}
+$("go").onclick = () => {
+  const stream = $("stream").checked;
+  run(stream ? "/api/chat/stream" : "/api/chat", { message: $("msg").value, conversation_id: conv }, stream);
 };
 
 $("fb").querySelectorAll("button").forEach(b => b.onclick = async () => {

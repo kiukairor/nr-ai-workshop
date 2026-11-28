@@ -15,7 +15,7 @@ container images built from it do:
 | Component | What | Licence | Source |
 |---|---|---|---|
 | llama.cpp (`llama-server`) | inference runtime | MIT | https://github.com/ggml-org/llama.cpp |
-| Qwen2.5-0.5B-Instruct (GGUF, Q4_K_M) | chat model, Alibaba Cloud | Apache-2.0 | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF |
+| Qwen3-0.6B (GGUF, Q4_K_M) | chat model, Alibaba Cloud; 4-bit GGUF conversion by unsloth | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-0.6B (weights), https://huggingface.co/unsloth/Qwen3-0.6B-GGUF (the file in the image) |
 | all-MiniLM-L6-v2 (GGUF, Q8_0) | embedding model, sentence-transformers; GGUF conversion by second-state | Apache-2.0 | https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF |
 | Ubuntu 26.04 base image | operating system | various, see `/usr/share/doc/*/copyright` in the image | https://hub.docker.com/_/ubuntu |
 

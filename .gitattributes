@@ -1,0 +1,10 @@
+# Everything that ends up inside a Linux container must keep LF line endings,
+# also when the repository is cloned on Windows.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+Dockerfile text eol=lf
+.env.example text eol=lf
+*.png binary
+*.pdf binary

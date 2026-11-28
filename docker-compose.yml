@@ -1,81 +1,82 @@
 # New Relic AI monitoring workshop.
-#   1. cp .env.example .env   and paste your New Relic licence key
-#   2. docker compose up
-#   3. open http://localhost:8000
+#   1. copy .env.example to .env and paste your New Relic licence key
+#   2. docker compose up -d
+#   3. open http://localhost:8010
 #
-# Path A (default): llm + app      local Qwen model, no API key        http://localhost:8000
-# Path B:           app-gemini     Gemini, starts as soon as            http://localhost:8001
-#                                  GEMINI_API_KEY is filled in .env
-# With both, you get two entities in New Relic and can compare the two models.
+#   your browser ──> web ──> agent ──> llm (Qwen3-0.6B, on your laptop)
+#
+# web and agent are the same small Python image started two ways; each reports to
+# New Relic as its own application. One click in the page is one distributed trace
+# across all of them.
 name: nr-ai-workshop
 
 x-app: &app
-  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-1.0}
+  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-2.0}
   restart: unless-stopped
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
-    interval: 10s
+    interval: 5s
     timeout: 5s
-    retries: 6
-    start_period: 15s
+    retries: 12
+    start_period: 20s
 
-x-app-env: &app-env
+x-nr-env: &nr-env
   # --- the only thing everybody must provide (in .env) ---
   NEW_RELIC_LICENSE_KEY: ${NEW_RELIC_LICENSE_KEY:?Put your New Relic licence key in the .env file (see .env.example)}
-  # --- New Relic agent settings that make AI monitoring work ---
-  NEW_RELIC_AI_MONITORING_ENABLED: "true"
-  NEW_RELIC_AI_MONITORING_RECORD_CONTENT_ENABLED: "true"   # prompts + answers (off by default since agent 14.3)
-  NEW_RELIC_AI_MONITORING_STREAMING_ENABLED: "true"
+  # --- distributed tracing: on, and keep every trace (fine at workshop volume) ---
   NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: "true"
-  NEW_RELIC_DISTRIBUTED_TRACING_SAMPLER_ROOT: always_on    # trace every request (fine at workshop volume)
-  NEW_RELIC_CUSTOM_INSIGHTS_EVENTS_MAX_SAMPLES_STORED: "100000"
-  NEW_RELIC_CUSTOM_INSIGHTS_EVENTS_MAX_ATTRIBUTE_VALUE: "4095"
+  NEW_RELIC_DISTRIBUTED_TRACING_SAMPLER_ROOT: always_on
+  NEW_RELIC_DISTRIBUTED_TRACING_SAMPLER_REMOTE_PARENT_SAMPLED: always_on
+  NEW_RELIC_DISTRIBUTED_TRACING_SAMPLER_REMOTE_PARENT_NOT_SAMPLED: always_on
   NEW_RELIC_SPAN_EVENTS_MAX_SAMPLES_STORED: "10000"
   NEW_RELIC_STARTUP_TIMEOUT: "10"    # connect before the first request, so the very first click is traced
   NEW_RELIC_LOG: stdout
   NEW_RELIC_LOG_LEVEL: info
-  # --- built-in traffic generator (empty = the default of each path) ---
-  LOADGEN_ENABLED: ${LOADGEN_ENABLED:-true}
-  LOADGEN_INTERVAL_SECONDS: ${LOADGEN_INTERVAL_SECONDS:-}
-  LOADGEN_MAX_REQUESTS: ${LOADGEN_MAX_REQUESTS:-}
-  STREAM_INCLUDE_USAGE: ${STREAM_INCLUDE_USAGE:-true}
 
 services:
-  # ---------------- Path A: local Qwen ----------------
+  # The model: llama.cpp server with the weights baked into the image. Not reachable from
+  # outside Docker, and not instrumented: New Relic sees it through the agent's SDK calls.
   llm:
-    profiles: ["local"]
-    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-1.0}
+    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-2.0}
     restart: unless-stopped
     environment:
       LLM_THREADS: ${LLM_THREADS:-0}   # 0 = let llama.cpp decide
 
-  app:
+  # App 2: the agent. Receives chats and action names from web, uses the model.
+  agent:
     <<: *app
-    profiles: ["local"]
+    command: ["uvicorn", "agent:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
       llm:
         condition: service_healthy
-    ports:
-      - "${APP_PORT:-8000}:8000"
     environment:
-      <<: *app-env
-      NEW_RELIC_APP_NAME: ${NEW_RELIC_APP_NAME:-ai-workshop-app}
+      <<: *nr-env
+      NEW_RELIC_APP_NAME: ${APP_NAME_PREFIX:-}ai-workshop-agent
+      # --- the settings that make AI monitoring work ---
+      NEW_RELIC_AI_MONITORING_ENABLED: "true"
+      NEW_RELIC_AI_MONITORING_RECORD_CONTENT_ENABLED: "true"   # prompts + answers (off by default since agent 14.3)
+      NEW_RELIC_AI_MONITORING_STREAMING_ENABLED: "true"
+      NEW_RELIC_CUSTOM_INSIGHTS_EVENTS_MAX_SAMPLES_STORED: "100000"
+      NEW_RELIC_CUSTOM_INSIGHTS_EVENTS_MAX_ATTRIBUTE_VALUE: "4095"   # do not cut long prompts at 255 characters
       LLM_PROVIDER: local
       LLM_BASE_URL: http://llm:8080/v1
       EMBED_BASE_URL: http://llm:8081/v1
+      STREAM_INCLUDE_USAGE: ${STREAM_INCLUDE_USAGE:-true}
 
-  # ---------------- Path B: Gemini ----------------
-  # The profile is "gemini-on" only when GEMINI_API_KEY is set, so this service
-  # appears by itself the moment the key is pasted into .env.
-  app-gemini:
+  # App 1: the entry point. Serves the page, passes every request on to the agent.
+  web:
     <<: *app
-    profiles: ["gemini${GEMINI_API_KEY:+-on}"]
+    command: ["uvicorn", "frontend:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      agent:
+        condition: service_healthy
     ports:
-      - "${APP_GEMINI_PORT:-8001}:8000"
+      - "127.0.0.1:${APP_PORT:-8010}:8000"
     environment:
-      <<: *app-env
-      NEW_RELIC_APP_NAME: ${NEW_RELIC_APP_NAME:-ai-workshop-app}-gemini
-      LLM_PROVIDER: gemini
-      LOADGEN_ENABLED: ${GEMINI_LOADGEN_ENABLED:-true}   # shared key: the facilitator may ask you to set this to false
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      <<: *nr-env
+      NEW_RELIC_APP_NAME: ${APP_NAME_PREFIX:-}ai-workshop-web
+      AGENT_URL: http://agent:8000
+      # --- built-in traffic generator ---
+      LOADGEN_ENABLED: ${LOADGEN_ENABLED:-true}
+      LOADGEN_INTERVAL_SECONDS: ${LOADGEN_INTERVAL_SECONDS:-}
+      LOADGEN_MAX_REQUESTS: ${LOADGEN_MAX_REQUESTS:-}

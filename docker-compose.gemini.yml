@@ -1,0 +1,23 @@
+# OPTIONAL EXTRA, not part of the session: the agent talks to Gemini (Google's hosted
+# model) instead of the local Qwen. Needs your own Gemini API key.
+#
+#   NOT TESTED WITH A VALID KEY. The app starts, New Relic records the calls and Google's
+#   "invalid key" errors; nobody has seen a successful Gemini answer through this lab.
+#
+#   macOS / Linux:  GEMINI_API_KEY=... docker compose -f docker-compose.yml -f docker-compose.gemini.yml up -d
+#   PowerShell:     $env:GEMINI_API_KEY="..."; docker compose -f docker-compose.yml -f docker-compose.gemini.yml up -d
+#
+# The agent then reports to New Relic as "ai-workshop-agent-gemini". Go back to Qwen with
+# a plain `docker compose up -d`.
+services:
+  agent:
+    environment:
+      NEW_RELIC_APP_NAME: ${APP_NAME_PREFIX:-}ai-workshop-agent-gemini
+      LLM_PROVIDER: gemini
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY (see the top of docker-compose.gemini.yml)}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+  web:
+    environment:
+      # a hosted model has a quota: generate little traffic, and stop by itself
+      LOADGEN_INTERVAL_SECONDS: ${LOADGEN_INTERVAL_SECONDS:-60}
+      LOADGEN_MAX_REQUESTS: ${LOADGEN_MAX_REQUESTS:-15}

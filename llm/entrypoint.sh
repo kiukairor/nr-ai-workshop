@@ -10,9 +10,11 @@ if [ "${LLM_THREADS:-0}" != "0" ]; then THREADS_ARG="--threads ${LLM_THREADS}"; 
   --host 0.0.0.0 --port 8081 --no-webui --threads 1 &
 EMBED_PID=$!
 
+# Qwen3 "thinks" before it answers unless told not to. For a workshop on a laptop CPU
+# that only costs time and tokens, so reasoning is off (LLM_REASONING=on|off|auto).
 # shellcheck disable=SC2086
 /app/llama-server -m /models/chat.gguf --alias "${CHAT_ALIAS}" \
-  --ctx-size "${LLM_CTX_SIZE}" --parallel 1 --jinja \
+  --ctx-size "${LLM_CTX_SIZE}" --parallel 1 --jinja --reasoning "${LLM_REASONING:-off}" \
   --host 0.0.0.0 --port 8080 --no-webui ${THREADS_ARG} &
 CHAT_PID=$!
 

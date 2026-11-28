@@ -22,7 +22,7 @@ class OpenAIProvider:
         self.local = local
         if local:
             self.name = "local"
-            self.model = os.getenv("CHAT_MODEL", "qwen2.5-0.5b-instruct")
+            self.model = os.getenv("CHAT_MODEL", "qwen3-0.6b")
             self.embed_model = os.getenv("EMBED_MODEL", "all-minilm-l6-v2")
             self.health_url = os.getenv("LLM_BASE_URL", "http://llm:8080/v1").replace("/v1", "") + "/health"
             self.client = AsyncOpenAI(base_url=os.getenv("LLM_BASE_URL", "http://llm:8080/v1"), api_key="not-needed", timeout=120, max_retries=0)
