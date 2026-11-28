@@ -3,16 +3,16 @@
 #   2. docker compose up -d --wait
 #   3. open http://localhost:8010
 #
-#   your browser ──> web ──> router ──> agent ──> llm (Qwen3-0.6B, on your laptop)
+#   your browser ──> web ──> orchestrator ──> agent ──> llm (Qwen3-0.6B, on your laptop)
 #                  New Relic  OpenTelemetry  New Relic
 #
-# web, router and agent are the same small Python image started three ways; each reports
-# to New Relic as its own application. web and agent use the New Relic agent, router uses
+# web, orchestrator and agent are the same small Python image started three ways; each reports
+# to New Relic as its own application. web and agent use the New Relic agent, orchestrator uses
 # OpenTelemetry. One click in the page is one distributed trace across all of them.
 name: nr-ai-workshop
 
 x-app: &app
-  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-2.1}
+  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-2.2}
   restart: unless-stopped
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
@@ -38,12 +38,12 @@ services:
   # The model: llama.cpp server with the weights baked into the image. Not reachable from
   # outside Docker, and not instrumented: New Relic sees it through the agent's SDK calls.
   llm:
-    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-2.1}
+    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-2.2}
     restart: unless-stopped
     environment:
       LLM_THREADS: ${LLM_THREADS:-0}   # 0 = let llama.cpp decide
 
-  # The AI application: the agent. Receives chats and action names (web -> router -> here),
+  # The AI application: the agent. Receives chats and action names (web -> orchestrator -> here),
   # uses the model. New Relic agent, with AI monitoring.
   agent:
     <<: *app
@@ -65,21 +65,21 @@ services:
       EMBED_BASE_URL: http://llm:8081/v1
       STREAM_INCLUDE_USAGE: ${STREAM_INCLUDE_USAGE:-true}
 
-  # The router: picks the agent for each request (one agent today) and passes it on.
+  # The orchestrator: picks the agent for each request (one agent today) and passes it on.
   # The one service instrumented with OpenTelemetry instead of the New Relic agent:
   # otel_start.py reads the region from the licence key, then runs the command under
   # `opentelemetry-instrument`. Everything else is the standard OTEL_* settings below.
-  router:
+  orchestrator:
     <<: *app
     entrypoint: ["python", "otel_start.py"]
-    command: ["uvicorn", "router:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uvicorn", "orchestrator:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
       agent:
         condition: service_healthy
     environment:
       NEW_RELIC_LICENSE_KEY: ${NEW_RELIC_LICENSE_KEY:?Put your New Relic licence key in the .env file (see .env.example)}
       AGENT_URL: http://agent:8000
-      OTEL_SERVICE_NAME: ${APP_NAME_PREFIX:-}ai-workshop-router
+      OTEL_SERVICE_NAME: ${APP_NAME_PREFIX:-}ai-workshop-orchestrator
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}   # empty = read the region from the licence key
       # --- what New Relic asks of an OTLP sender (endpoint and api-key header: otel_start.py) ---
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
@@ -95,21 +95,21 @@ services:
       OTEL_PROPAGATORS: tracecontext              # W3C trace headers, the ones the New Relic agents send and read
       OTEL_TRACES_SAMPLER: parentbased_always_on  # follow the caller's decision; keep every trace started here
       OTEL_PYTHON_EXCLUDED_URLS: healthz,api/info # health checks and the page's status polls are not traces
-      OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: fastapi   # router.py instruments FastAPI itself, without a span per streamed chunk
+      OTEL_PYTHON_DISABLED_INSTRUMENTATIONS: fastapi   # orchestrator.py instruments FastAPI itself, without a span per streamed chunk
 
-  # The entry point. Serves the page, passes every request on to the router. New Relic agent.
+  # The entry point. Serves the page, passes every request on to the orchestrator. New Relic agent.
   web:
     <<: *app
     command: ["uvicorn", "frontend:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
-      router:
+      orchestrator:
         condition: service_healthy
     ports:
       - "127.0.0.1:${APP_PORT:-8010}:8000"
     environment:
       <<: *nr-env
       NEW_RELIC_APP_NAME: ${APP_NAME_PREFIX:-}ai-workshop-web
-      ROUTER_URL: http://router:8000
+      ORCHESTRATOR_URL: http://orchestrator:8000
       # --- built-in traffic generator ---
       LOADGEN_ENABLED: ${LOADGEN_ENABLED:-true}
       LOADGEN_INTERVAL_SECONDS: ${LOADGEN_INTERVAL_SECONDS:-}

@@ -5,94 +5,212 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI monitoring workshop</title>
 <style>
-  :root { --bg:#f6f7f8; --card:#fff; --ink:#1d252c; --muted:#6b7780; --accent:#00ac69; --line:#dfe3e6; --err:#c0392b; --warn:#b7791f; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#12171b; --card:#1d252c; --ink:#e9edef; --muted:#93a0a8; --line:#2f3a42; --warn:#e0a84a; } }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
-  main { max-width:760px; margin:0 auto; padding:24px 16px 48px; }
-  h1 { font-size:20px; margin:0 0 4px; }
-  p.sub { color:var(--muted); margin:0 0 12px; }
-  .path { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 16px; font-size:13px; }
-  .path span { border:1px solid var(--line); border-radius:6px; padding:3px 9px; background:var(--card); }
-  .path i { color:var(--muted); font-style:normal; }
-  .path small { color:var(--muted); font-size:11px; }
-  .status { margin:0 0 16px; font-size:14px; }
-  .status div { padding:6px 10px; border-left:3px solid var(--line); background:var(--card); margin-bottom:4px; border-radius:0 6px 6px 0; }
-  .status div.ok { border-left-color:var(--accent); }
-  .status div.wait { border-left-color:var(--warn); }
-  .status div.bad { border-left-color:var(--err); }
-  .status code { font-size:13px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:12px; }
-  .tabs { display:flex; gap:6px; margin-bottom:14px; }
-  .tabs button, .actions button { border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:999px; padding:6px 14px; cursor:pointer; font:inherit; }
-  .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .actions { display:flex; flex-direction:column; gap:8px; }
-  .actions button { border-radius:8px; text-align:left; padding:9px 12px; }
-  .actions button:hover { border-color:var(--accent); }
-  .actions button small { display:block; color:var(--muted); }
-  .actions button:disabled, button.go:disabled { opacity:.5; cursor:wait; }
-  textarea { width:100%; min-height:64px; border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; background:transparent; color:inherit; resize:vertical; }
-  .row { display:flex; gap:10px; align-items:center; margin-top:10px; flex-wrap:wrap; }
-  button.go { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 18px; font:inherit; font-weight:600; cursor:pointer; }
-  .hint { color:var(--muted); font-size:13px; }
-  #worked { color:var(--muted); font-size:13px; margin-bottom:8px; white-space:pre-wrap; }
-  #answer { white-space:pre-wrap; min-height:48px; }
-  #answer.err { color:var(--err); }
-  .meta { color:var(--muted); font-size:13px; margin-top:10px; word-break:break-all; }
-  .fb button { border:1px solid var(--line); background:transparent; border-radius:8px; padding:4px 10px; cursor:pointer; font-size:16px; }
+  /* Colour carries one piece of information: how a hop is instrumented.
+     cobalt = New Relic agent, saffron = OpenTelemetry, slate = not instrumented. */
+  :root {
+    --paper:#F3F5F9; --surface:#FFFFFF; --ink:#121A2E; --slate:#566078; --line:#C9D0DE;
+    --cobalt:#2747E8; --on-cobalt:#FFFFFF; --saffron:#E89B0C; --red:#C4281C; --tint:rgba(39,71,232,.08);
+    --ui:"Avenir Next","Segoe UI Variable Text","Segoe UI",system-ui,"Helvetica Neue",Arial,sans-serif;
+    --voice:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+    --id:ui-monospace,"SF Mono","Cascadia Mono","Segoe UI Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --dir:90deg;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper:#0D1322; --surface:#161E33; --ink:#E9EDF7; --slate:#A3ADC4; --line:#33405C;
+      --cobalt:#8CA0FF; --on-cobalt:#0D1322; --saffron:#F4B740; --red:#FF8A7D; --tint:rgba(140,160,255,.12); }
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:17px/1.5 var(--ui); background:var(--paper); color:var(--ink); }
+  main { max-width:1180px; margin:0 auto; padding:36px 32px 64px; }
+  h1 { font-size:30px; line-height:1.15; font-weight:700; letter-spacing:-.01em; margin:0 0 6px; }
+  h2 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); margin:0; }
+  .sub { margin:0 0 34px; color:var(--slate); max-width:76ch; }
+  code, .nrname { font-family:var(--id); }
+  :focus-visible { outline:3px solid var(--cobalt); outline-offset:2px; border-radius:3px; }
+
+  /* --- the path of one click: five hops on one line ------------------------------- */
+  .path { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); position:relative; }
+  .hop { position:relative; padding:32px 22px 0 0; display:grid; align-content:start; gap:2px; }
+  .hop .mark { position:absolute; left:0; top:0; width:18px; height:18px; border-radius:50%; background:var(--cobalt); z-index:1; }
+  .hop::after { content:""; position:absolute; left:18px; right:0; top:7px; height:4px; background:var(--ink); }
+  .hop:last-child::after { display:none; }
+  .hop b { font-size:17px; font-weight:700; }
+  .hop .role { font-size:15px; line-height:1.35; }
+  .hop .how { font-size:13.5px; color:var(--slate); margin-top:4px; }
+  .hop .nrname { font-size:13px; line-height:1.35; overflow-wrap:anywhere; min-height:1.35em; }
+  #hop-orchestrator .mark { border-radius:2px; transform:rotate(45deg) scale(.86); background:var(--saffron); }
+  #hop-model .mark { background:var(--paper); border:3px solid var(--slate); }
+  /* a link that is not traced is drawn broken */
+  .hop.untraced .mark { background:var(--paper); border:3px solid var(--cobalt); }
+  #hop-orchestrator.untraced .mark { background:var(--paper); border:3px solid var(--saffron); }
+  #hop-browser.untraced::after, .path.off .hop::after, #hop-agent::after {
+    background:repeating-linear-gradient(var(--dir), var(--slate) 0 7px, transparent 7px 14px); }
+  .path.off .hop .mark, .path.off #hop-orchestrator .mark { background:var(--paper); border:3px solid var(--slate); }
+  /* while a request is on its way, something travels the line and comes back */
+  .path.busy::before { content:""; position:absolute; z-index:2; left:2px; top:2px; width:14px; height:14px; border-radius:50%;
+    background:var(--surface); border:4px solid var(--cobalt); animation:travel-x 1.3s ease-in-out infinite alternate; }
+  @keyframes travel-x { to { left:calc(80% + 2px); } }
+  @keyframes travel-y { to { top:calc(100% - 5.6rem); } }
+
+  .status { margin:26px 0 0; display:grid; gap:6px; font-size:15.5px; max-width:86ch; }
+  .status div { position:relative; padding-left:26px; }
+  .status div::before { content:"…"; position:absolute; left:0; top:0; width:18px; text-align:center; font-weight:700; color:var(--slate); }
+  .status .ok::before { content:"✓"; color:var(--cobalt); }
+  .status .bad::before { content:"!"; color:var(--red); }
+  .status .bad b { color:var(--red); }
+  .status code, #worked code { font-size:.88em; background:var(--tint); padding:1px 5px; border-radius:4px; }
+
+  /* --- ask on the left, what came back on the right ------------------------------- */
+  .work { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 6fr); gap:52px; margin-top:38px; padding-top:34px; border-top:1px solid var(--line); }
+  .tabs { display:flex; gap:30px; border-bottom:1px solid var(--line); margin-bottom:20px; }
+  .tabs button { appearance:none; background:none; border:0; border-bottom:3px solid transparent; margin-bottom:-1px; padding:0 0 10px;
+    font:600 17px var(--ui); color:var(--slate); cursor:pointer; }
+  .tabs button.on { color:var(--ink); border-bottom-color:var(--cobalt); }
+  textarea { display:block; width:100%; min-height:128px; border:1.5px solid var(--line); border-radius:6px; padding:12px 14px;
+    font:inherit; background:var(--surface); color:inherit; resize:vertical; }
+  .row { display:flex; gap:10px 18px; align-items:center; margin-top:14px; flex-wrap:wrap; }
+  button.go { appearance:none; background:var(--cobalt); color:var(--on-cobalt); border:0; border-radius:6px; padding:11px 26px;
+    font:700 17px var(--ui); cursor:pointer; }
+  button.go:disabled, .actions button:disabled { opacity:.5; cursor:wait; }
+  .hint { color:var(--slate); font-size:15px; margin:14px 0 0; max-width:54ch; }
+  label.hint { margin:0; display:flex; gap:7px; align-items:center; cursor:pointer; }
+  label.hint input { width:17px; height:17px; accent-color:var(--cobalt); margin:0; }
+  .actions { display:grid; margin-top:8px; }
+  .actions button { appearance:none; display:grid; gap:1px; text-align:left; background:none; border:0; border-top:1px solid var(--line);
+    margin:0 -12px; padding:12px; font:inherit; color:inherit; cursor:pointer; border-radius:0; }
+  .actions button:first-child { border-top-color:transparent; }
+  .actions button:hover:not(:disabled) { background:var(--tint); }
+  .actions button b { font-weight:700; color:var(--cobalt); }
+  .actions button[data-action="break_it"] b { color:var(--red); }
+  .actions button small { color:var(--slate); font-size:14.5px; }
+
+  .result { background:var(--surface); border:1px solid var(--line); border-radius:10px; overflow:hidden; align-self:start; }
+  /* the thing to act on: the id of the trace this click made */
+  #meta { background:var(--ink); color:var(--paper); padding:16px 22px 15px; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:2px 16px; align-items:center; }
+  #meta:empty { display:none; }
+  #meta .k { font-size:13.5px; opacity:.72; grid-column:1 / -1; }
+  #tid { font-size:19px; letter-spacing:.01em; overflow-wrap:anywhere; user-select:all; }
+  #copy { appearance:none; background:transparent; color:inherit; border:1.5px solid currentColor; border-radius:6px; padding:5px 14px;
+    font:600 15px var(--ui); cursor:pointer; min-width:5.2em; }
+  #copy:hover { background:var(--paper); color:var(--ink); border-color:var(--paper); }
+  #copy:focus-visible { outline-color:var(--paper); }
+  #meta .next { font-size:14px; opacity:.72; grid-column:1 / -1; margin-top:5px; }
+  .out { padding:22px 24px 24px; }
+  #worked { color:var(--slate); font-size:15px; margin-bottom:10px; white-space:pre-wrap; }
+  #worked:empty { display:none; }
+  #answer { font:19px/1.55 var(--voice); white-space:pre-wrap; min-height:3.1em; max-width:62ch; }
+  #answer.err { font:16px/1.5 var(--ui); color:var(--red); }
+  .result.idle #answer { font:16px/1.5 var(--ui); color:var(--slate); }
+  #facts { display:flex; flex-wrap:wrap; gap:6px 28px; margin:18px 0 0; }
+  #facts:empty { display:none; }
+  #facts div { display:grid; }
+  #facts dt { font-size:13.5px; color:var(--slate); }
+  #facts dd { margin:0; font-size:15px; }
+  .fb { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+  .fb .hint { margin:0; }
+  .fb button { appearance:none; border:1.5px solid var(--line); background:transparent; border-radius:6px; padding:3px 12px; cursor:pointer; font-size:18px; line-height:1.5; }
+  .fb button:hover { border-color:var(--cobalt); }
+
+  /* narrow screens: the line runs down the page */
+  @media (max-width: 860px) {
+    :root { --dir:180deg; }
+    main { padding:24px 18px 48px; }
+    h1 { font-size:26px; }
+    .sub { margin-bottom:24px; }
+    .path { grid-template-columns:1fr; }
+    .hop { padding:0 0 20px 36px; }
+    .hop:last-child { padding-bottom:0; }
+    .hop::after { left:7px; right:auto; top:18px; bottom:0; width:4px; height:auto; }
+    .hop b { line-height:18px; }
+    .path.busy::before { animation-name:travel-y; }
+    .work { grid-template-columns:1fr; gap:30px; margin-top:28px; padding-top:26px; }
+    #tid { font-size:16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .path.busy::before { animation:none; display:none; }
+    .path.busy .hop::after { background:var(--cobalt); }
+  }
 </style>
 </head>
 <body>
 <main>
   <h1>AI monitoring workshop</h1>
-  <p class="sub" id="sub">One click here becomes one distributed trace in New Relic.</p>
-  <div class="path">
-    <span>your browser</span><i>→</i><span>web app</span><i>→</i><span title="instrumented with OpenTelemetry">router <small>OpenTelemetry</small></span><i>→</i><span>agent</span><i>→</i><span id="model">the model</span>
-  </div>
-  <div class="status">
-    <div id="st-nr">New Relic: checking…</div>
-    <div id="st-trace">Traces: checking…</div>
-  </div>
+  <p class="sub" id="sub">One click here becomes one distributed trace in New Relic. This is the path it takes.</p>
 
-  <div class="card">
-    <div class="tabs">
-      <button id="tab-chat" class="on">Chat</button>
-      <button id="tab-actions">Default actions</button>
+  <section aria-label="The path of one click">
+    <ol class="path" id="path">
+      <li class="hop" id="hop-browser"><span class="mark"></span><b>Your browser</b>
+        <span class="role">This page.</span>
+        <span class="how">New Relic browser agent</span><span class="nrname" id="n-browser"></span></li>
+      <li class="hop" id="hop-web"><span class="mark"></span><b>Web app</b>
+        <span class="role">Serves this page and passes your request on.</span>
+        <span class="how">New Relic agent</span><span class="nrname" id="n-web"></span></li>
+      <li class="hop" id="hop-orchestrator"><span class="mark"></span><b>Orchestrator</b>
+        <span class="role">A placeholder: it would choose between agents. Today there is one.</span>
+        <span class="how">OpenTelemetry</span><span class="nrname" id="n-orchestrator"></span></li>
+      <li class="hop" id="hop-agent"><span class="mark"></span><b>Agent</b>
+        <span class="role">Carries out chats and actions with the model.</span>
+        <span class="how">New Relic agent, with AI monitoring</span><span class="nrname" id="n-agent"></span></li>
+      <li class="hop" id="hop-model"><span class="mark"></span><b>Model</b>
+        <span class="role">Runs on this laptop.</span>
+        <span class="how">Not instrumented: seen through the agent's calls</span><span class="nrname" id="model"></span></li>
+    </ol>
+    <div class="status" aria-live="polite">
+      <div id="st-nr">New Relic: checking…</div>
+      <div id="st-trace">Traces: checking…</div>
     </div>
-    <div id="pane-chat">
-      <textarea id="msg">What is observability?</textarea>
-      <div class="row">
-        <button class="go" id="go">Send</button>
-        <label class="hint"><input type="checkbox" id="stream"> stream the answer</label>
-        <span class="hint">Your message goes through the router to the agent, which asks the model.</span>
+  </section>
+
+  <div class="work">
+    <section>
+      <h2>Send something</h2>
+      <div class="tabs" role="tablist">
+        <button id="tab-chat" class="on" role="tab" aria-selected="true" aria-controls="pane-chat">Chat</button>
+        <button id="tab-actions" role="tab" aria-selected="false" aria-controls="pane-actions">Default actions</button>
       </div>
-    </div>
-    <div id="pane-actions" hidden>
-      <p class="hint" style="margin-top:0">You only send the name of an action. The agent knows what each one means and uses the model to do it.</p>
-      <div class="actions" id="actions"></div>
-    </div>
-  </div>
+      <div id="pane-chat" role="tabpanel" aria-labelledby="tab-chat">
+        <textarea id="msg" aria-label="Your message">What is observability?</textarea>
+        <div class="row">
+          <button class="go" id="go">Send</button>
+          <label class="hint"><input type="checkbox" id="stream"> stream the answer</label>
+        </div>
+        <p class="hint">Your message goes through the orchestrator to the agent, which asks the model.</p>
+      </div>
+      <div id="pane-actions" role="tabpanel" aria-labelledby="tab-actions" hidden>
+        <p class="hint" style="margin-top:0">You only send the name of an action. The agent knows what each one means and uses the model to do it.</p>
+        <div class="actions" id="actions"></div>
+      </div>
+    </section>
 
-  <div class="card">
-    <div id="worked"></div>
-    <div id="answer">The answer appears here.</div>
-    <div class="meta" id="meta"></div>
-    <div class="row fb" id="fb" hidden>
-      <span class="hint">Was this useful?</span>
-      <button data-r="thumbs_up" title="Good answer">👍</button>
-      <button data-r="thumbs_down" title="Bad answer">👎</button>
-      <span class="hint" id="fbdone"></span>
-    </div>
+    <section class="result idle" id="result">
+      <h2>What came back</h2>
+      <div id="meta"></div>
+      <div class="out">
+        <div id="worked"></div>
+        <div id="answer">Send a chat or pick an action. The answer and its trace.id appear here.</div>
+        <dl id="facts"></dl>
+        <div class="row fb" id="fb" hidden>
+          <span class="hint">Was this useful?</span>
+          <button data-r="thumbs_up" title="Good answer" aria-label="Good answer">👍</button>
+          <button data-r="thumbs_down" title="Bad answer" aria-label="Bad answer">👎</button>
+          <span class="hint" id="fbdone"></span>
+        </div>
+      </div>
+    </section>
   </div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const conv = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
 let traceId = null;
 
 // --- tabs --------------------------------------------------------------------
 function tab(name) {
-  for (const t of ["chat", "actions"]) { $("tab-" + t).classList.toggle("on", t === name); $("pane-" + t).hidden = t !== name; }
+  for (const t of ["chat", "actions"]) {
+    $("tab-" + t).classList.toggle("on", t === name); $("tab-" + t).setAttribute("aria-selected", t === name); $("pane-" + t).hidden = t !== name;
+  }
 }
 $("tab-chat").onclick = () => tab("chat");
 $("tab-actions").onclick = () => tab("actions");
@@ -105,9 +223,8 @@ async function loadInfo() {
     document.title = i.model + " - AI monitoring workshop";
     $("model").textContent = i.model;
     $("actions").replaceChildren(...i.actions.map(a => {
-      const b = document.createElement("button");
-      b.dataset.action = a.id; b.textContent = a.label;
-      const s = document.createElement("small"); s.textContent = a.about; b.append(s);
+      const b = el("button", {}, el("b", { textContent: a.label }), el("small", { textContent: a.about }));
+      b.dataset.action = a.id;
       b.onclick = () => run("/api/action", { action: a.id, conversation_id: conv }, false);
       return b;
     }));
@@ -121,8 +238,18 @@ loadInfo();
 // application ids, which New Relic can only send after the very first page view of a
 // new app. The web app takes care of that; this page says where things stand and
 // reloads itself once when the complete browser agent is available.
+// The same facts are drawn on the path: a hop or a link that is not traced is dashed,
+// and each hop carries the name to look for in New Relic.
 function browserTracing() { const c = window.NREUM && NREUM.loader_config; return !!(c && c.accountID && c.agentID); }
 function line(id, cls, html) { const e = $(id); e.className = cls; e.innerHTML = html; }
+function drawPath(nr, inPage) {
+  $("path").classList.toggle("off", !nr.connected);
+  $("hop-browser").classList.toggle("untraced", !inPage);
+  $("hop-orchestrator").classList.toggle("untraced", !!nr.orchestrator_problem);
+  $("n-browser").textContent = $("n-web").textContent = nr.connected ? nr.app || "" : "";
+  $("n-orchestrator").textContent = nr.orchestrator_problem ? "" : nr.orchestrator_service || "";
+  $("n-agent").textContent = nr.agent_app || "";
+}
 async function refreshStatus() {
   let s;
   try { s = await (await fetch("/api/status")).json(); } catch (e) { return setTimeout(refreshStatus, 5000); }
@@ -130,14 +257,14 @@ async function refreshStatus() {
   // 1. New Relic
   if (!nr.connected) line("st-nr", "bad", "<b>Not reporting to New Relic.</b> " + nr.problem);
   else if (nr.agent_app_connected === false) line("st-nr", "wait", "<b>New Relic:</b> the web app is connected, the agent app is still connecting…");
-  else if (nr.router_problem) line("st-nr", "wait", "<b>Reporting to New Relic, except the router.</b> " + nr.router_problem);
-  else line("st-nr", "ok", "<b>Reporting to New Relic</b> (" + nr.region + " region). Look for <code>" + nr.app + "</code>"
-    + (nr.router_service ? ", <code>" + nr.router_service + "</code> (OpenTelemetry)" : "") + (nr.agent_app ? " and <code>" + nr.agent_app + "</code>" : "") + ".");
+  else if (nr.orchestrator_problem) line("st-nr", "wait", "<b>Reporting to New Relic, except the orchestrator.</b> " + nr.orchestrator_problem);
+  else line("st-nr", "ok", "<b>Reporting to New Relic</b> (" + nr.region + " region). Look for the names shown under each hop.");
   // 2. where traces start
   const inPage = browserTracing();
+  drawPath(nr, inPage);
   let done = false;
   if (!nr.connected) line("st-trace", "bad", "<b>Traces:</b> nothing is recorded until New Relic is connected.");
-  else if (inPage) { done = nr.agent_app_connected !== false; line("st-trace", "ok", "<b>Traces start in your browser.</b> One click = browser → web app → router → agent → model."); }
+  else if (inPage) { done = nr.agent_app_connected !== false; line("st-trace", "ok", "<b>Traces start in your browser.</b> One click is one trace across the whole path."); }
   else if (br.tracing && !$("go").disabled && Number(sessionStorage.getItem("nr-reloads") || 0) < 2) {
     // ready on the server: reload once to get the complete browser agent (keep what was typed; never loop)
     sessionStorage.setItem("nr-reloads", Number(sessionStorage.getItem("nr-reloads") || 0) + 1);
@@ -153,20 +280,38 @@ if (sessionStorage.getItem("nr-msg")) { $("msg").value = sessionStorage.getItem(
 refreshStatus();
 
 // --- send a request and show the answer ------------------------------------------
-function busy(on) { $("go").disabled = on; document.querySelectorAll("#actions button").forEach(b => b.disabled = on); }
+function busy(on) {
+  $("go").disabled = on; document.querySelectorAll("#actions button").forEach(b => b.disabled = on);
+  $("path").classList.toggle("busy", on);
+}
+async function copyTrace() {
+  try { await navigator.clipboard.writeText(traceId); }
+  catch (e) { // no clipboard permission: select the id so one keystroke copies it
+    const r = document.createRange(); r.selectNodeContents($("tid")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    try { document.execCommand("copy"); } catch (_) {}
+  }
+  $("copy").textContent = "Copied"; setTimeout(() => { if ($("copy")) $("copy").textContent = "Copy"; }, 1600);
+}
 function showMeta(d) {
   traceId = d.trace_id || null;
-  const bits = [];
-  if (d.model) bits.push("model " + d.model);
-  if (d.duration_ms != null) bits.push(d.duration_ms + " ms");
-  if (d.prompt_tokens != null) bits.push(d.prompt_tokens + " + " + d.completion_tokens + " tokens");
-  if (d.tool_called) bits.push("tool result: " + d.tool_result);
-  if (traceId) bits.push("trace.id " + traceId);
-  $("meta").textContent = bits.join("  ·  ");
+  // the id of this click's trace, first and largest: it is what you take to New Relic
+  $("meta").replaceChildren(...(traceId ? [
+    el("span", { className: "k", textContent: "trace.id" }), " ",
+    el("code", { id: "tid", textContent: traceId }),
+    el("button", { id: "copy", type: "button", textContent: "Copy", onclick: copyTrace }),
+    el("span", { className: "next", textContent: " Search for it in New Relic. A new trace takes 2 to 3 minutes to show up." }),
+  ] : []));
+  const facts = [];
+  if (d.model) facts.push(["model", d.model]);
+  if (d.duration_ms != null) facts.push(["time", d.duration_ms + " ms"]);
+  if (d.prompt_tokens != null) facts.push(["tokens", d.prompt_tokens + " in, " + d.completion_tokens + " out"]);
+  if (d.tool_called) facts.push(["tool result", d.tool_result]);
+  $("facts").replaceChildren(...facts.map(([k, v]) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v }))));
   $("fb").hidden = !traceId; $("fbdone").textContent = "";
 }
 async function run(url, body, stream) {
-  const out = $("answer"); out.className = ""; out.textContent = "…"; $("worked").textContent = ""; $("meta").textContent = ""; $("fb").hidden = true;
+  const out = $("answer"); out.className = ""; out.textContent = "…"; $("worked").textContent = ""; $("result").classList.remove("idle");
+  $("meta").replaceChildren(); $("facts").replaceChildren(); $("fb").hidden = true;
   busy(true); const t0 = performance.now();
   try {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -182,6 +327,9 @@ async function run(url, body, stream) {
     }
   } catch (e) { out.className = "err"; out.textContent = String(e); }
   busy(false);
+  // on a narrow screen the answer is below the fold: bring it into view
+  const box = $("result").getBoundingClientRect();
+  if (box.top > innerHeight - 120 || box.top < 0) $("result").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 $("go").onclick = () => {
   const stream = $("stream").checked;

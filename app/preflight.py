@@ -4,7 +4,7 @@
 
 Tells you in plain words whether the licence key looks right, whether this machine can
 reach New Relic, and whether New Relic accepts the key: once the way the two New Relic
-agents send data (web, agent), once the way OpenTelemetry does (router).
+agents send data (web, agent), once the way OpenTelemetry does (orchestrator).
 """
 
 import asyncio
@@ -38,7 +38,7 @@ def main() -> int:
 
     problem = nrcheck.otlp_problem()
     if problem:
-        print(f"[ FAIL ] OpenTelemetry (the router): {problem}")
+        print(f"[ FAIL ] OpenTelemetry (the orchestrator): {problem}")
         return 1
     print(f"[  ok  ] OpenTelemetry: {nrcheck.otlp_endpoint()} accepted the key. You are ready: docker compose up -d --wait")
     return 0

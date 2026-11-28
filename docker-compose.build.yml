@@ -7,7 +7,7 @@ services:
     build: ./llm
   agent:
     build: ./app
-  router:
+  orchestrator:
     build: ./app
   web:
     build: ./app

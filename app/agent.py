@@ -1,8 +1,8 @@
 """The agent (the AI application) of the New Relic AI monitoring workshop.
 
-    browser  ->  web (frontend.py)  ->  router (router.py)  ->  agent (this file)  ->  the model
+    browser  ->  web (frontend.py)  ->  orchestrator (orchestrator.py)  ->  agent (this file)  ->  the model
 
-A small FastAPI service with no page of its own. The web app sends, through the router,
+A small FastAPI service with no page of its own. The web app sends, through the orchestrator,
 either a free chat message or the name of a *default action*; the agent looks the action up in its
 list (ACTIONS below) and carries it out with the model, through an official SDK:
 

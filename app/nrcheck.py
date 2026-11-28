@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 
 # New Relic's OTLP endpoints, from its OTLP documentation. OpenTelemetry has no
-# "region from the key" logic of its own, so the router derives it here.
+# "region from the key" logic of its own, so the orchestrator derives it here.
 OTLP_ENDPOINTS = {"US": "https://otlp.nr-data.net", "EU": "https://otlp.eu01.nr-data.net"}
 
 
