@@ -20,6 +20,12 @@ You run four small containers on your laptop:
 | `agent` | a tiny Python app that carries out chats and *default actions* with the model | New Relic agent | application `ai-workshop-agent` (this is the AI app) |
 | `llm` | Qwen3-0.6B, a small open model running on your CPU. No API key, nothing leaves your laptop | nothing | not an application of its own: it appears as the LLM calls made by `agent` |
 
+Four containers, but only two images to download. `web`, `orchestrator` and `agent` are the
+same image (`nr-ai-workshop-app`, about 70 MB), started three times with a different start
+command; the instrumentation is attached when each one starts (New Relic agent twice,
+OpenTelemetry once). `llm` is the second image (`nr-ai-workshop-llm`, about 480 MB): the model
+server with Qwen3-0.6B and a small embedding model inside.
+
 One hop is OpenTelemetry on purpose. Real estates are mixed: some services carry a New
 Relic agent, others were instrumented with OpenTelemetry by another team or a vendor.
 Both speak the same W3C trace headers, so New Relic stitches them into **one trace**,
