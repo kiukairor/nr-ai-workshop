@@ -43,7 +43,7 @@ edges.
 3. Find the key of type **INGEST - LICENSE**, click **...** > **Copy key**. It is 40
    characters and ends with `NRAL`. (A key starting with `NRAK-` is the wrong one.)
 
-## 2. Get the lab and add your key
+## 2. Get the lab, add your key and pick a prefix
 
 macOS / Linux (Terminal):
 
@@ -63,8 +63,18 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-Paste your key right after `NEW_RELIC_LICENSE_KEY=` (no quotes, no spaces), save, close.
-Nothing else needs to be filled in.
+Two lines to fill in, then save and close:
+
+1. `NEW_RELIC_LICENSE_KEY=` : paste your key right after the `=` (no quotes, no spaces).
+2. `APP_NAME_PREFIX=` : a short prefix for your names in New Relic, ending with a separator,
+   for example `jd-`. Your services are then called `jd-ai-workshop-web`,
+   `jd-ai-workshop-orchestrator` and `jd-ai-workshop-agent`. Use letters, digits, `-`, `_` or `.`.
+   Leave it empty if the account is yours alone; set it if several people report to the same
+   account, so everyone can tell their own services apart.
+
+The rest of this page writes the names without a prefix. If you set one, read
+`ai-workshop-web` as `<your prefix>ai-workshop-web`, and so on. The page itself shows your
+exact names under each hop.
 
 ## 3. Start it
 
@@ -126,7 +136,7 @@ You never need to read container logs to know where you stand. The page tells yo
 ## 5. Find it in New Relic
 
 Give it a moment: LLM events show up within about 30 seconds, **traces take 2 to 3
-minutes**.
+minutes**. The names below come with your prefix, if you set one.
 
 **The distributed trace**
 
@@ -163,6 +173,11 @@ about five minutes to appear in that list, a little after its spans are already 
 ## 6. Try these queries
 
 Open the query builder (**Query your data**, bottom of the left menu) and paste.
+
+Sharing the account with other attendees? These queries read everyone's data. To see only
+yours, add your prefix as a filter: `WHERE entity.name LIKE 'jd-%'` on the `Span` queries,
+`WHERE appName LIKE 'jd-%'` on the others (put it right after the `SELECT` part, or join it
+to an existing `WHERE` with `AND`).
 
 Everything one click touched (replace the id):
 
@@ -277,7 +292,7 @@ Its settings, also in `docker-compose.yml`, are standard OpenTelemetry variables
 
 | Setting | Why |
 |---|---|
-| `OTEL_SERVICE_NAME=ai-workshop-orchestrator` | the name of the service in New Relic |
+| `OTEL_SERVICE_NAME=ai-workshop-orchestrator` | the name of the service in New Relic (after your `APP_NAME_PREFIX`, if you set one) |
 | `OTEL_PROPAGATORS=tracecontext` | W3C trace headers, the ones New Relic agents send and read |
 | `OTEL_TRACES_SAMPLER=parentbased_always_on` | keep a trace when the caller kept it |
 | `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `..._COMPRESSION=gzip` | what New Relic recommends for OTLP |
@@ -313,6 +328,7 @@ docker compose down --rmi all  # stop and delete the images
 | Symptom | Fix |
 |---|---|
 | `Put your New Relic licence key in the .env file` | `.env` is missing, or the key line is empty. On Windows, check the file is called `.env` and not `.env.txt` |
+| My services have the wrong name in New Relic, or I want to change the prefix | edit `APP_NAME_PREFIX` in `.env` and run `docker compose up -d` again. New Relic lists the new names as new services; the old ones simply stop reporting. A prefix without a separator gives `jdai-workshop-web`: end it with `-` |
 | `Cannot connect to the Docker daemon` / `docker: command not found` | start Docker Desktop and wait until it says it is running |
 | `port is already allocated` | add `APP_PORT=8011` to `.env`, run `docker compose up -d`, open <http://localhost:8011> |
 | App runs, nothing in New Relic after 5 minutes | wrong key type (it must be **INGEST - LICENSE**, ending in `NRAL`), or a company proxy / VPN blocks `collector.newrelic.com` / `collector.eu01.nr-data.net` on port 443. Run `docker compose logs web` and look for `Reporting to:` |
