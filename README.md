@@ -29,11 +29,36 @@ edges.
 ## What you need
 
 - Docker Desktop on Windows or macOS (Intel or Apple Silicon), or Docker Engine with
-  Compose v2 on Linux
+  Compose v2 on Linux. On a Mac without Docker Desktop, Colima does the same job:
+  [see below](#macos-without-docker-desktop-colima)
 - Git
 - About 550 MB of download and 2 GB of free memory for Docker (measured: the four
   containers use about 1.1 GB)
 - A New Relic account
+
+### macOS without Docker Desktop (Colima)
+
+[Colima](https://github.com/abiosoft/colima) is only the engine. The `docker` command and
+its Compose plugin are separate installs:
+
+```bash
+brew install colima docker docker-compose
+colima start --cpu 4 --memory 4   # Colima's default is 2 GB of memory: too little for the model
+docker context use colima         # point docker at Colima, not at Docker Desktop
+docker compose version            # must print a version
+```
+
+- **`docker compose` is not found.** Homebrew installs Compose as a plugin that Docker has
+  to be told about: add `"cliPluginsExtraDirs": ["<prefix>/lib/docker/cli-plugins"]` to
+  `~/.docker/config.json`, where `<prefix>` is what `brew --prefix` prints
+  (`/opt/homebrew` on Apple Silicon). Or type `docker-compose` wherever this page says
+  `docker compose`.
+- **Colima was already started with the default size.** `colima stop`, then the
+  `colima start` line above; `colima list` shows the size.
+- **The page is still <http://localhost:8010>.** Colima forwards the port to your Mac.
+
+These steps follow Colima's and Homebrew's own documentation. The authors of this lab
+have not run it on Colima themselves.
 
 ## 1. New Relic account and licence key
 
@@ -78,7 +103,7 @@ exact names under each hop.
 
 ## 3. Start it
 
-Docker Desktop must be running. Then, in the same folder:
+Docker Desktop (or Colima) must be running. Then, in the same folder:
 
 ```bash
 docker compose up -d --wait
@@ -115,8 +140,9 @@ each one means and uses the model to do it:
 | **Break it** | an LLM error on purpose |
 
 Above each answer you get its `trace.id` with a **Copy** button, and under it a thumbs
-up / thumbs down. A built-in traffic generator also sends a request every 20 seconds, so there is data even if you
-do not click.
+up / thumbs down. A built-in traffic generator also sends a request every 20 seconds, so
+there is data even if you do not click ([More traffic](#more-traffic) says how to change
+its pace).
 
 The model is tiny and sometimes wrong. That is useful: go and find the wrong answers in
 New Relic.
@@ -253,6 +279,52 @@ FROM LlmFeedbackMessage SELECT count(*) FACET rating SINCE 30 minutes ago
 7. Open any trace. Without reading this page again: which service is the OpenTelemetry
    one, and which attribute tells you? What did the orchestrator decide for that request?
 
+## More traffic
+
+The `web` container has a built-in traffic generator, on by default. Every 20 seconds it
+sends one request by itself: a chat, a streamed chat or one of the five actions, picked
+at random. About one request in twenty is **Break it**, and some answers get a thumbs up
+or down. Its traces start at `web`: there is no browser in them.
+
+Change it with these lines in `.env`, then run `docker compose up -d` again:
+
+| Line in `.env` | Effect |
+|---|---|
+| `LOADGEN_INTERVAL_SECONDS=5` | one request every 5 seconds (default 20) |
+| `LOADGEN_MAX_REQUESTS=200` | stop after 200 requests (default 0: never stop) |
+| `LOADGEN_ENABLED=false` | no generated traffic |
+
+For a burst of your own, call the address the buttons use. macOS / Linux:
+
+```bash
+for i in $(seq 1 10); do
+  for a in summarize_incident order_status ask_docs ticket_sentiment; do
+    curl -s -o /dev/null -X POST http://localhost:8010/api/action \
+      -H 'Content-Type: application/json' -d "{\"action\":\"$a\"}"
+  done
+done
+```
+
+Windows (PowerShell):
+
+```powershell
+$actions = "summarize_incident", "order_status", "ask_docs", "ticket_sentiment"
+1..10 | ForEach-Object {
+  foreach ($a in $actions) {
+    Invoke-RestMethod -Method Post -Uri http://localhost:8010/api/action `
+      -ContentType "application/json" -Body (@{ action = $a } | ConvertTo-Json) | Out-Null
+  }
+}
+```
+
+Add `break_it` to the list for errors. These traces start at `web` too.
+
+The model answers one request at a time, so extra requests wait in a queue. Measured on a
+2-CPU machine: an action takes about 2 seconds on average (0.4 to 4.6), and 12 sent at
+the same moment were all answered, the last one after 21 seconds. An interval of 3 to 5
+seconds keeps up. Where time-outs begin under a longer queue was not measured; the agent
+waits up to 120 seconds for the model.
+
 ## How the instrumentation works
 
 **`web` and `agent`: the New Relic agent.** There is no tracing code in these two apps.
@@ -330,13 +402,14 @@ docker compose down --rmi all  # stop and delete the images
 | `Put your New Relic licence key in the .env file` | `.env` is missing, or the key line is empty. On Windows, check the file is called `.env` and not `.env.txt` |
 | My services have the wrong name in New Relic, or I want to change the prefix | edit `APP_NAME_PREFIX` in `.env` and run `docker compose up -d` again. New Relic lists the new names as new services; the old ones simply stop reporting. A prefix without a separator gives `jdai-workshop-web`: end it with `-` |
 | `Cannot connect to the Docker daemon` / `docker: command not found` | start Docker Desktop and wait until it says it is running |
+| `Cannot connect to the Docker daemon at unix://.../.docker/run/docker.sock` on a Mac with Colima | `docker` is still pointed at Docker Desktop. Run `colima status` (and `colima start --cpu 4 --memory 4` if it is not running), then `docker context use colima`; `docker ps` should now print a table. If the error stays, run `export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"` in that terminal |
 | `port is already allocated` | add `APP_PORT=8011` to `.env`, run `docker compose up -d`, open <http://localhost:8011> |
 | App runs, nothing in New Relic after 5 minutes | wrong key type (it must be **INGEST - LICENSE**, ending in `NRAL`), or a company proxy / VPN blocks `collector.newrelic.com` / `collector.eu01.nr-data.net` on port 443. Run `docker compose logs web` and look for `Reporting to:` |
 | The trace has `web` and `agent` but no `orchestrator` | the OpenTelemetry endpoint is blocked (`otlp.nr-data.net` / `otlp.eu01.nr-data.net`, port 443) while the agents' endpoint is not. `docker compose run --rm --no-deps -e NEW_RELIC_LOG_LEVEL=error web python preflight.py` tells you; `docker compose logs orchestrator` shows the export errors |
 | The page says **Not reporting to New Relic** | do what the line says. To check again without starting everything: `docker compose run --rm --no-deps -e NEW_RELIC_LOG_LEVEL=error web python preflight.py` |
 | The page stays on **Traces start at the web app** for more than 5 minutes | an ad blocker or tracking protection is probably stopping the New Relic browser agent: switch it off for `localhost` and reload. If the line tells you to, run `docker compose restart web` |
 | The trace has no browser part | it was made before the page said **Traces start in your browser**, or by the traffic generator (which has no browser). Click again and use the new `trace.id` |
-| Answers are slow | it is a CPU-only model; give Docker more CPUs in Docker Desktop > Settings > Resources |
+| Answers are slow | it is a CPU-only model; give Docker more CPUs in Docker Desktop > Settings > Resources (Colima: `colima stop`, then `colima start --cpu 4 --memory 4`) |
 
 ## Optional extras
 
