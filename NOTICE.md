@@ -29,3 +29,13 @@ Python 3.12 (official `python:3.12-slim` image) and the packages pinned in
 OpenAI Python SDK (Apache-2.0), Google Gen AI SDK (Apache-2.0), FastAPI (MIT),
 Uvicorn (BSD-3-Clause), HTTPX (BSD-3-Clause), the OpenTelemetry Python SDK, OTLP exporter
 and FastAPI / HTTPX instrumentations (Apache-2.0), and their dependencies.
+
+The page's three typefaces are in `app/static/fonts/` and in the image, so the page
+fetches nothing from the internet. They are the unmodified Latin files that Google Fonts
+serves, each under the SIL Open Font License 1.1 (texts next to the files):
+
+| Typeface | Copyright | Source |
+|---|---|---|
+| Archivo | 2020 The Archivo Project Authors | https://github.com/Omnibus-Type/Archivo |
+| Inter Tight | 2022 The Inter Project Authors | https://github.com/rsms/inter-tight |
+| Geist Mono | 2024 The Geist Project Authors | https://github.com/vercel/geist-font |

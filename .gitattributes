@@ -8,3 +8,4 @@ Dockerfile text eol=lf
 .env.example text eol=lf
 *.png binary
 *.pdf binary
+*.woff2 binary

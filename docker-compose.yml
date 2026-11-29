@@ -12,7 +12,7 @@
 name: nr-ai-workshop
 
 x-app: &app
-  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-2.2}
+  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-2.3}
   restart: unless-stopped
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
@@ -38,7 +38,7 @@ services:
   # The model: llama.cpp server with the weights baked into the image. Not reachable from
   # outside Docker, and not instrumented: New Relic sees it through the agent's SDK calls.
   llm:
-    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-2.2}
+    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-2.3}
     restart: unless-stopped
     environment:
       LLM_THREADS: ${LLM_THREADS:-0}   # 0 = let llama.cpp decide

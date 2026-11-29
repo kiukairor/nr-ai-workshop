@@ -28,7 +28,7 @@ import uuid
 import httpx
 import newrelic.agent
 from fastapi import Body, FastAPI
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
 import nrcheck
 
@@ -42,6 +42,15 @@ LOADGEN_MAX_REQUESTS = int(os.getenv("LOADGEN_MAX_REQUESTS") or 0)  # 0 = never 
 
 with open(os.path.join(os.path.dirname(__file__), "static", "index.html"), encoding="utf-8") as _f:
     INDEX_HTML = _f.read()
+# The page's typefaces (Archivo, Inter Tight, Geist Mono) ship in the image, so the page
+# never fetches anything from the internet. Read once at start.
+_FONT_DIR = os.path.join(os.path.dirname(__file__), "static", "fonts")
+FONTS: dict[str, bytes] = {}
+if os.path.isdir(_FONT_DIR):
+    for _name in os.listdir(_FONT_DIR):
+        if _name.endswith(".woff2"):
+            with open(os.path.join(_FONT_DIR, _name), "rb") as _f:
+                FONTS[_name] = _f.read()
 
 app = FastAPI(title="New Relic AI monitoring workshop: web")
 downstream: httpx.AsyncClient  # created at startup; talks to the orchestrator
@@ -70,6 +79,15 @@ async def index():
     # no-store: the page carries the browser agent configuration, which changes once
     # (see "browser tracing" below), so the browser must not reuse an old copy.
     return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/fonts/{name}")
+async def font(name: str):
+    newrelic.agent.ignore_transaction()  # a typeface is not part of the story in New Relic
+    data = FONTS.get(name)
+    if data is None:
+        return Response(status_code=404)
+    return Response(data, media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/healthz")
