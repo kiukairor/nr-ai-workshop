@@ -314,7 +314,7 @@ function showMeta(d) {
     el("span", { className: "k", textContent: "trace.id" }), " ",
     el("code", { id: "tid", textContent: traceId }),
     el("button", { id: "copy", type: "button", textContent: "Copy", onclick: copyTrace }),
-    el("span", { className: "next", textContent: " Search for it in New Relic. A new trace takes 2 to 3 minutes to show up." }),
+    el("span", { className: "next", textContent: " Search for it in New Relic." }),
   ] : []));
   const facts = [];
   if (d.model) facts.push(["model", d.model]);

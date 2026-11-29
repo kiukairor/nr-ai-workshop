@@ -12,7 +12,7 @@
 name: nr-ai-workshop
 
 x-app: &app
-  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-2.3}
+  image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-app:${WORKSHOP_TAG:-2.4}
   restart: unless-stopped
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
@@ -38,7 +38,7 @@ services:
   # The model: llama.cpp server with the weights baked into the image. Not reachable from
   # outside Docker, and not instrumented: New Relic sees it through the agent's SDK calls.
   llm:
-    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-2.3}
+    image: ${WORKSHOP_REGISTRY:-ghcr.io/kiukairor}/nr-ai-workshop-llm:${WORKSHOP_TAG:-2.4}
     restart: unless-stopped
     environment:
       LLM_THREADS: ${LLM_THREADS:-0}   # 0 = let llama.cpp decide
@@ -86,7 +86,8 @@ services:
       OTEL_EXPORTER_OTLP_COMPRESSION: gzip
       OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT: "4095"
       OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: delta
-      OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION: base2_exponential_bucket_histogram
+      # Histograms go out as explicit buckets (the SDK default). Exponential ones made New Relic log an ingest
+      # warning every minute ("must not contain negative values") on the HTTP duration and size metrics.
       OTEL_TRACES_EXPORTER: otlp
       OTEL_METRICS_EXPORTER: otlp
       OTEL_LOGS_EXPORTER: otlp

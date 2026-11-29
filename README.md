@@ -62,9 +62,15 @@ docker compose version            # must print a version
 - **Colima was already started with the default size.** `colima stop`, then the
   `colima start` line above; `colima list` shows the size.
 - **The page is still <http://localhost:8010>.** Colima forwards the port to your Mac.
+- **Something else on your Mac already uses port 8010** (an SSH port-forward, another
+  lab): Colima does not report it and `docker compose up` still succeeds, but your browser
+  reaches the other program. Check with `lsof -nP -iTCP:8010 -sTCP:LISTEN`; either stop
+  what it shows and run `docker compose up -d --force-recreate web`, or put `APP_PORT=8011`
+  in `.env` and open <http://localhost:8011>. The names under each hop on the page carry
+  your prefix, which tells you whose lab you are looking at.
 
-These steps follow Colima's and Homebrew's own documentation. The authors of this lab
-have not run it on Colima themselves.
+These steps follow Colima's and Homebrew's own documentation, and the lab has been run this
+way on an Apple Silicon Mac with Colima.
 
 ## 1. New Relic account and licence key
 
@@ -167,8 +173,10 @@ You never need to read container logs to know where you stand. The page tells yo
 
 ## 5. Find it in New Relic
 
-Give it a moment: LLM events show up within about 30 seconds, **traces take 2 to 3
-minutes**. The names below come with your prefix, if you set one.
+What a click produced reaches New Relic in two steps. The transaction and the LLM events
+(prompt, answer, tokens) are there about 15 seconds later. The distributed trace, which is
+assembled from every hop, is searchable a little over two minutes after the click. The names
+below come with your prefix, if you set one.
 
 **The distributed trace**
 
@@ -192,8 +200,8 @@ agent. Click one and look at its attributes:
   agent it chose and why, added by three lines of OpenTelemetry code in `app/orchestrator.py`.
 
 `ai-workshop-orchestrator` is also listed with your other services, next to the two New Relic
-applications, with its own response time, throughput and errors. On a first start it can take
-about five minutes to appear in that list, a little after its spans are already in the trace.
+applications, with its own response time, throughput and errors. On a first start it takes
+about four minutes to appear in that list, a little after its spans are already in the trace.
 
 **The AI side**
 
@@ -410,6 +418,7 @@ docker compose down --rmi all  # stop and delete the images
 | `Cannot connect to the Docker daemon` / `docker: command not found` | start Docker Desktop and wait until it says it is running |
 | `Cannot connect to the Docker daemon at unix://.../.docker/run/docker.sock` on a Mac with Colima | `docker` is still pointed at Docker Desktop. Run `colima status` (and `colima start --cpu 4 --memory 4` if it is not running), then `docker context use colima`; `docker ps` should now print a table. If the error stays, run `export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"` in that terminal |
 | `port is already allocated` | add `APP_PORT=8011` to `.env`, run `docker compose up -d`, open <http://localhost:8011> |
+| The page opens, but the names under each hop are not yours, or your clicks never show up in your account | another program on your machine already listens on the lab's port (typical on a Mac with Colima, which does not report the clash). `lsof -nP -iTCP:8010 -sTCP:LISTEN` shows it; stop it and run `docker compose up -d --force-recreate web`, or set `APP_PORT=8011` in `.env`, run `docker compose up -d` and open <http://localhost:8011> |
 | App runs, nothing in New Relic after 5 minutes | wrong key type (it must be **INGEST - LICENSE**, ending in `NRAL`), or a company proxy / VPN blocks `collector.newrelic.com` / `collector.eu01.nr-data.net` on port 443. Run `docker compose logs web` and look for `Reporting to:` |
 | The trace has `web` and `agent` but no `orchestrator` | the OpenTelemetry endpoint is blocked (`otlp.nr-data.net` / `otlp.eu01.nr-data.net`, port 443) while the agents' endpoint is not. `docker compose run --rm --no-deps -e NEW_RELIC_LOG_LEVEL=error web python preflight.py` tells you; `docker compose logs orchestrator` shows the export errors |
 | The page says **Not reporting to New Relic** | do what the line says. To check again without starting everything: `docker compose run --rm --no-deps -e NEW_RELIC_LOG_LEVEL=error web python preflight.py` |
