@@ -1,0 +1,193 @@
+{
+  "name": "AI workshop: AI evaluation (preview)",
+  "description": "Optional companion to the AI workshop dashboard. Empty unless New Relic AI Evaluation is enabled in the account.",
+  "permissions": "PUBLIC_READ_ONLY",
+  "pages": [
+    {
+      "name": "AI evaluation",
+      "description": "Judge-model scores of prompts and answers.",
+      "widgets": [
+        {
+          "title": "",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 4,
+            "height": 4
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## AI evaluation (preview)\n\nOnly useful if your account has **New Relic AI Evaluation** switched on: New Relic then asks a judge model to score a sample of your\nprompts and answers a couple of minutes after the fact. A brand-new account does not have it, and every tile here stays empty.\n\nEach row is one judgement: the evaluator (`metricName`), who wrote the text (`role`: user or assistant), a score from 0 to 1,\nand PASSED or FAILED. Tiles group by evaluator, so new evaluators show up by themselves once someone enables them."
+          }
+        },
+        {
+          "title": "Evaluators producing results",
+          "layout": {
+            "column": 5,
+            "row": 1,
+            "width": 8,
+            "height": 2
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM AiEvaluation SELECT count(*) AS 'Judgements', percentage(count(*), WHERE verdict = 'FAILED') AS 'Failed %', average(score) AS 'Average score' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET metricName AS 'Evaluator', role AS 'Text written by' LIMIT 40"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Answers failed by evaluator and model (%)",
+          "layout": {
+            "column": 5,
+            "row": 3,
+            "width": 4,
+            "height": 2
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM AiEvaluation SELECT percentage(count(*), WHERE verdict = 'FAILED') AS 'Failed %' WHERE role = 'assistant' AND appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET metricName, responseModel LIMIT 40"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Requests failed by evaluator (%)",
+          "layout": {
+            "column": 9,
+            "row": 3,
+            "width": 4,
+            "height": 2
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM AiEvaluation SELECT percentage(count(*), WHERE verdict = 'FAILED') AS 'Failed %' WHERE role = 'user' AND appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET metricName LIMIT 40"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Judgements over time",
+          "layout": {
+            "column": 1,
+            "row": 5,
+            "width": 6,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM AiEvaluation SELECT count(*) WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET metricName, verdict TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Average score over time (0 = fine, 1 = worst)",
+          "layout": {
+            "column": 7,
+            "row": 5,
+            "width": 6,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM AiEvaluation SELECT average(score) WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET metricName, role TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Latest failed judgements, with the trace to open",
+          "layout": {
+            "column": 1,
+            "row": 8,
+            "width": 12,
+            "height": 4
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM AiEvaluation SELECT timestamp, metricName AS 'Evaluator', role AS 'Text written by', score, responseModel AS 'Model', evaluatorReason AS 'Why', sourceTraceId AS 'trace.id' WHERE verdict = 'FAILED' AND appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) LIMIT 50"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variables": [
+    {
+      "name": "svc",
+      "title": "Your services",
+      "type": "NRQL",
+      "isMultiSelection": true,
+      "replacementStrategy": "STRING",
+      "items": null,
+      "defaultValues": [],
+      "nrqlQuery": {
+        "accountIds": [0],
+        "query": "SELECT uniques(appName) FROM AiEvaluation WHERE appName LIKE '%ai-workshop-agent' SINCE 1 day ago"
+      },
+      "options": {
+        "excluded": true,
+        "ignoreTimeRange": true,
+        "showApplyAction": true
+      }
+    }
+  ]
+}

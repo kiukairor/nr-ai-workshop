@@ -1,0 +1,765 @@
+{
+  "name": "AI workshop: LLM and agent overview",
+  "description": "For the New Relic AI monitoring workshop lab: LLM calls, tokens, the path of one click as a trace, prompts, answers, feedback and errors.",
+  "permissions": "PUBLIC_READ_ONLY",
+  "pages": [
+    {
+      "name": "LLM calls",
+      "description": "What the agent asks the model, how long it takes and what it costs in tokens.",
+      "widgets": [
+        {
+          "title": "",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 4,
+            "height": 4
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## AI workshop: LLM and agent overview\n\nEverything on this dashboard comes from the workshop lab running on your laptop: the **agent** app and the model calls it makes.\n\n- Names in New Relic carry your prefix: `<prefix>ai-workshop-web`, `-orchestrator`, `-agent`.\n- Sharing the account with other people? Open **Your services** at the top, switch it on and tick your three names.\n- No data? Widen the time picker, or click a few actions on http://localhost:8010. The lab also sends a request by itself every 20 seconds.\n- The **Break it** action fails on purpose, so some errors are expected.\n- The local model costs nothing. To see what the same traffic would cost on a hosted model, type two prices at the top."
+          }
+        },
+        {
+          "title": "LLM calls in the selected time",
+          "layout": {
+            "column": 5,
+            "row": 1,
+            "width": 8,
+            "height": 2
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT count(*) AS 'LLM calls', percentage(count(*), WHERE error IS true) AS 'Failed %', median(duration) AS 'Median ms', percentile(duration, 95) AS 'ms', sum(response.usage.total_tokens) AS 'Tokens' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "LLM calls by kind of request",
+          "layout": {
+            "column": 5,
+            "row": 3,
+            "width": 4,
+            "height": 2
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT count(*) WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET llm.scenario TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "How long the model takes (ms)",
+          "layout": {
+            "column": 9,
+            "row": 3,
+            "width": 4,
+            "height": 2
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT median(duration) AS 'Median', percentile(duration, 95) AS 'Slowest 5% start at' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "By kind of request: chat, streamed chat and each default action",
+          "layout": {
+            "column": 1,
+            "row": 5,
+            "width": 8,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT uniqueCount(trace_id) AS 'Requests', count(*) AS 'LLM calls', round(count(*) / uniqueCount(trace_id), 1) AS 'LLM calls per request', percentage(count(*), WHERE error IS true) AS 'Failed %', median(duration) AS 'Median ms', percentile(duration, 95) AS 'ms', average(response.usage.prompt_tokens) AS 'Tokens in (avg)', average(response.usage.completion_tokens) AS 'Tokens out (avg)', round(sum(response.usage.completion_tokens) / (sum(duration) / 1000), 1) AS 'Tokens out per second' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET llm.scenario AS 'Kind of request' LIMIT 20"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "How answers end",
+          "layout": {
+            "column": 9,
+            "row": 5,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.pie"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT count(*) WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET if(error IS true, 'error', response.choices.finish_reason) AS 'Ended with' LIMIT 10"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Tokens in and out by kind of request",
+          "layout": {
+            "column": 1,
+            "row": 8,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT sum(response.usage.prompt_tokens) AS 'Tokens in', sum(response.usage.completion_tokens) AS 'Tokens out' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET llm.scenario LIMIT 20"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "What this traffic would cost on a hosted model: type two prices at the top (the local model is free)",
+          "layout": {
+            "column": 5,
+            "row": 8,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT sum(response.usage.prompt_tokens) AS 'Tokens in', sum(response.usage.completion_tokens) AS 'Tokens out', sum(response.usage.prompt_tokens) * {{inputPrice}} / 1000000 + sum(response.usage.completion_tokens) * {{outputPrice}} / 1000000 AS 'USD at your prices' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "LLM calls per request: an agent stuck in a loop would show up here",
+          "layout": {
+            "column": 9,
+            "row": 8,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT count(*) / uniqueCount(trace_id) AS 'LLM calls per request' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET llm.scenario TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Streamed chats: time to the first token (ms)",
+          "layout": {
+            "column": 1,
+            "row": 11,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT count(*) AS 'Streamed chats', median(time_to_first_token) AS 'First token, median ms', median(duration) AS 'Whole answer, median ms' WHERE time_to_first_token IS NOT NULL AND appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Embeddings: the 'Ask the docs' action turns text into numbers first",
+          "layout": {
+            "column": 5,
+            "row": 11,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmEmbedding SELECT count(*) AS 'Embedding calls', average(duration) AS 'Average ms', sum(response.usage.total_tokens) AS 'Tokens' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "'Look up an order': the model first asks for a tool, then answers",
+          "layout": {
+            "column": 1,
+            "row": 14,
+            "width": 8,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT count(*) AS 'LLM calls', median(duration) AS 'Median ms', average(response.usage.prompt_tokens) AS 'Tokens in (avg)', average(response.usage.completion_tokens) AS 'Tokens out (avg)' WHERE llm.scenario = 'order_status' AND appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET if(response.choices.finish_reason = 'tool_calls', '1. asks for the tool get_order_status', '2. answers with the result') AS 'Step' LIMIT 5"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Times the agent ran the tool (span 'get_order_status')",
+          "layout": {
+            "column": 9,
+            "row": 14,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM Span SELECT count(*) AS 'Tool runs', average(duration.ms) AS 'Average ms' WHERE name = 'Function/get_order_status' AND entity.name LIKE '%ai-workshop-%' AND entity.name IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Models called",
+          "layout": {
+            "column": 9,
+            "row": 11,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary, LlmEmbedding SELECT count(*) AS 'Calls' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET request.model AS 'Model', eventType() AS 'Recorded as', vendor AS 'SDK seen by New Relic' LIMIT 10"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "One click, one trace",
+      "description": "browser, web, orchestrator (OpenTelemetry), agent, model.",
+      "widgets": [
+        {
+          "title": "",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 4,
+            "height": 6
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.markdown"
+          },
+          "rawConfiguration": {
+            "text": "## One click, one trace\n\n**browser \u2192 web \u2192 orchestrator \u2192 agent \u2192 model**\n\n| Hop | Instrumented by |\n|---|---|\n| browser (the page) | New Relic browser agent |\n| web | New Relic APM agent |\n| orchestrator | **OpenTelemetry** |\n| agent | New Relic APM agent |\n| model | nothing: you see it as the agent's LLM calls |\n\nTo open one trace: copy a `trace.id` from the page or from the table below, then search it in **All capabilities \u203a Traces**.\nThe browser row only shows for clicks made after the page says *Traces start in your browser*."
+          }
+        },
+        {
+          "title": "Time spent at each hop (ms), feedback clicks left out",
+          "layout": {
+            "column": 5,
+            "row": 1,
+            "width": 8,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM Span SELECT max(if(browserApp.name IS NOT NULL, 4, if(entity.name LIKE '%ai-workshop-web', 3, if(instrumentation.provider = 'opentelemetry', 2, if(name LIKE 'Llm/%', 0, 1))))) AS 'Hops still to go', count(*) AS 'Spans', median(duration.ms) AS 'Median ms', percentile(duration.ms, 95) AS 'ms' WHERE entity.name LIKE '%ai-workshop-%' AND entity.name IN ({{svc}}) FACET CASES( WHERE browserApp.name IS NOT NULL AND name LIKE 'POST %' AND name NOT LIKE '%feedback' AS '1. browser (New Relic browser agent)', WHERE entity.name LIKE '%ai-workshop-web' AND name LIKE 'Function/frontend:%' AND name NOT LIKE '%feedback' AND name NOT LIKE '%index' AS '2. web (New Relic APM agent)', WHERE instrumentation.provider = 'opentelemetry' AND span.kind = 'server' AND name NOT LIKE '%feedback' AS '3. orchestrator (OpenTelemetry)', WHERE entity.name LIKE '%ai-workshop-agent' AND name LIKE 'Function/agent:%' AND name NOT LIKE '%feedback' AS '4. agent (New Relic APM agent)', WHERE name = 'Llm/completion/OpenAI/create' AS '5. model call (seen from the agent)') AS 'Hop'"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Who instruments what",
+          "layout": {
+            "column": 5,
+            "row": 4,
+            "width": 8,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM Span SELECT uniqueCount(trace.id) AS 'Traces', count(*) AS 'Spans' WHERE entity.name LIKE '%ai-workshop-%' AND entity.name IN ({{svc}}) FACET entity.name AS 'Name in New Relic', if(instrumentation.provider = 'opentelemetry', 'OpenTelemetry', if(browserApp.name IS NOT NULL, 'New Relic browser agent', 'New Relic APM agent')) AS 'Instrumented by' LIMIT 40"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Who sent the requests",
+          "layout": {
+            "column": 1,
+            "row": 7,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.pie"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM Transaction SELECT count(*) WHERE name NOT LIKE '%feedback' AND name NOT LIKE '%index' AND appName LIKE '%ai-workshop-web' AND appName IN ({{svc}}) FACET if(request.headers.userAgent LIKE 'python-httpx%', 'The lab itself (traffic generator)', 'Your browser') AS 'Sent by'"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Your clicks: how many traces start in the browser",
+          "layout": {
+            "column": 5,
+            "row": 7,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM AjaxRequest SELECT count(*) AS 'Clicks seen by the browser agent', filter(count(*), WHERE trace.id IS NOT NULL) AS 'Traces started in the browser' WHERE (requestUrl LIKE '%/api/chat%' OR requestUrl LIKE '%/api/action%') AND appName LIKE '%ai-workshop-web' AND appName IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "The page in your browser",
+          "layout": {
+            "column": 9,
+            "row": 7,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM PageView SELECT count(*) AS 'Page loads', median(duration) AS 'Load time, median s' WHERE appName LIKE '%ai-workshop-web' AND appName IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Traces passing through each service",
+          "layout": {
+            "column": 1,
+            "row": 10,
+            "width": 6,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM Span SELECT uniqueCount(trace.id) WHERE entity.name LIKE '%ai-workshop-%' AND entity.name IN ({{svc}}) FACET entity.name TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "What the orchestrator decided (attributes on its OpenTelemetry span)",
+          "layout": {
+            "column": 7,
+            "row": 10,
+            "width": 6,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM Span SELECT count(*) AS 'Requests', median(duration.ms) AS 'Median ms' WHERE instrumentation.provider = 'opentelemetry' AND span.kind = 'server' AND entity.name LIKE '%ai-workshop-%' AND entity.name IN ({{svc}}) FACET workshop.request.kind AS 'Request', workshop.orchestrator.agent AS 'Agent chosen', workshop.orchestrator.reason AS 'Reason' LIMIT 20"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Latest traces: 4 entities means it started in the browser, 3 means it started at the web app",
+          "layout": {
+            "column": 1,
+            "row": 13,
+            "width": 12,
+            "height": 4
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM Span SELECT latest(timestamp) AS 'When', uniqueCount(entity.guid) AS 'Entities', count(*) AS 'Spans', max(duration.ms) AS 'Longest span ms' WHERE entity.name LIKE '%ai-workshop-%' AND entity.name IN ({{svc}}) FACET trace.id LIMIT 30"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Requests, answers, feedback",
+      "description": "The latest calls with their prompts and answers, feedback and errors.",
+      "widgets": [
+        {
+          "title": "Latest LLM calls",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 12,
+            "height": 4
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT timestamp, llm.scenario AS 'Kind of request', response.model AS 'Model', response.usage.prompt_tokens AS 'Tokens in', response.usage.completion_tokens AS 'Tokens out', duration AS 'ms', time_to_first_token AS 'First token ms', response.choices.finish_reason AS 'Ended with', error AS 'Failed', trace_id WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) LIMIT 50"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Latest prompts and answers (your own data, recorded because the lab switches content recording on)",
+          "layout": {
+            "column": 1,
+            "row": 5,
+            "width": 12,
+            "height": 5
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionMessage SELECT timestamp, llm.scenario AS 'Kind of request', role, content, trace_id WHERE role IN ('user', 'assistant', 'tool') AND appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) LIMIT 60"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Thumbs up and down",
+          "layout": {
+            "column": 1,
+            "row": 10,
+            "width": 3,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.billboard"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmFeedbackMessage SELECT filter(count(*), WHERE rating = 'thumbs_up') AS 'Thumbs up', filter(count(*), WHERE rating = 'thumbs_down') AS 'Thumbs down' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}})"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Feedback by kind of request",
+          "layout": {
+            "column": 4,
+            "row": 10,
+            "width": 3,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmFeedbackMessage JOIN (FROM LlmChatCompletionSummary SELECT latest(llm.scenario) AS scenario FACET trace_id LIMIT MAX) ON trace_id SELECT filter(count(*), WHERE rating = 'thumbs_up') AS 'Thumbs up', filter(count(*), WHERE rating = 'thumbs_down') AS 'Thumbs down' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET scenario AS 'Kind of request' LIMIT 20"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Errors, with a trace to open ('Break it' fails on purpose)",
+          "layout": {
+            "column": 7,
+            "row": 10,
+            "width": 6,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM TransactionError SELECT count(*) AS 'Errors', latest(traceId) AS 'A trace.id to open', latest(error.message) AS 'Message' WHERE appName LIKE '%ai-workshop-%' AND appName IN ({{svc}}) FACET error.class AS 'Error', error_mode AS 'Break it mode' LIMIT 20"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        },
+        {
+          "title": "Requests that used the most tokens (with their what-if cost)",
+          "layout": {
+            "column": 1,
+            "row": 13,
+            "width": 12,
+            "height": 4
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [0],
+                "query": "FROM LlmChatCompletionSummary SELECT sum(response.usage.total_tokens) AS 'Tokens', count(*) AS 'LLM calls', latest(llm.scenario) AS 'Kind of request', sum(response.usage.prompt_tokens) * {{inputPrice}} / 1000000 + sum(response.usage.completion_tokens) * {{outputPrice}} / 1000000 AS 'USD at your prices', latest(timestamp) AS 'When' WHERE appName LIKE '%ai-workshop-agent' AND appName IN ({{svc}}) FACET trace_id LIMIT 20"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variables": [
+    {
+      "name": "svc",
+      "title": "Your services",
+      "type": "NRQL",
+      "isMultiSelection": true,
+      "replacementStrategy": "STRING",
+      "items": null,
+      "defaultValues": [],
+      "nrqlQuery": {
+        "accountIds": [0],
+        "query": "SELECT uniques(entity.name) FROM Span WHERE entity.name LIKE '%ai-workshop-%' SINCE 1 day ago"
+      },
+      "options": {
+        "excluded": true,
+        "ignoreTimeRange": true,
+        "showApplyAction": true
+      }
+    },
+    {
+      "name": "inputPrice",
+      "title": "What-if price, input (USD per 1M tokens)",
+      "type": "STRING",
+      "isMultiSelection": false,
+      "replacementStrategy": "NUMBER",
+      "items": null,
+      "nrqlQuery": null,
+      "defaultValues": [
+        {
+          "value": {
+            "string": "0"
+          }
+        }
+      ],
+      "options": {
+        "excluded": false,
+        "ignoreTimeRange": null
+      }
+    },
+    {
+      "name": "outputPrice",
+      "title": "What-if price, output (USD per 1M tokens)",
+      "type": "STRING",
+      "isMultiSelection": false,
+      "replacementStrategy": "NUMBER",
+      "items": null,
+      "nrqlQuery": null,
+      "defaultValues": [
+        {
+          "value": {
+            "string": "0"
+          }
+        }
+      ],
+      "options": {
+        "excluded": false,
+        "ignoreTimeRange": null
+      }
+    }
+  ]
+}

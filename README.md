@@ -278,6 +278,13 @@ FROM TransactionError SELECT count(*) FACET appName, error.class, error.message 
 FROM LlmFeedbackMessage SELECT count(*) FACET rating SINCE 30 minutes ago
 ```
 
+### A ready-made dashboard
+
+If you would rather look than type queries: [`dashboards/ai-workshop-dashboard.json`](dashboards/) is a dashboard built for this
+lab, with three pages (LLM calls, one click as a trace, requests with their prompts, answers and feedback). Put your account id
+in the file with one command and paste it into **Dashboards › Import dashboard**; the steps are in
+[`dashboards/README.md`](dashboards/README.md).
+
 ## 7. Exercises
 
 1. Type your own question in **Chat**. Find that exact prompt in New Relic, then open its
@@ -338,6 +345,35 @@ The model answers one request at a time, so extra requests wait in a queue. Meas
 the same moment were all answered, the last one after 21 seconds. An interval of 3 to 5
 seconds keeps up. Where time-outs begin under a longer queue was not measured; the agent
 waits up to 120 seconds for the model.
+
+### Turn the generated traffic off
+
+The setting is `LOADGEN_ENABLED=false` in `.env`. Open `.env` and add the line (or change
+it if it is there), or append it from the lab folder:
+
+```bash
+echo 'LOADGEN_ENABLED=false' >> .env          # macOS / Linux
+```
+
+```powershell
+Add-Content .env "LOADGEN_ENABLED=false"      # Windows (PowerShell)
+```
+
+- **Before the first start:** set it, then `docker compose up -d --wait` as usual. The lab
+  starts without generated traffic; only your own clicks produce data.
+- **On a lab that is already running:** set it, then run `docker compose up -d`. Compose
+  recreates only `web`; the model, the agent and the orchestrator keep running. The page is
+  back in about ten seconds: reload it. The two status lines come back by themselves
+  (measured: connected and "Traces start in your browser" again 9 to 12 seconds after the
+  command, on an app New Relic already knows).
+- **To switch it back on:** remove the line (or set `true`) and run `docker compose up -d` again.
+- **To let it stop by itself:** `LOADGEN_MAX_REQUESTS=50` stops it after 50 requests; the
+  buttons keep working.
+
+There is no switch inside the running container. The generator is part of the `web`
+application and reads these settings when `web` starts, so stopping it from a shell in the
+container would mean stopping the web app itself. Restarting `web` with the setting off, as
+above, is the way.
 
 ## How the instrumentation works
 
